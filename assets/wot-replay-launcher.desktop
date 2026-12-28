@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=WoT Replay Launcher
+Comment=Play World of Tanks replays through Proton
+Comment[pl]=Odtwarzanie powtórek World of Tanks przez Protona
+Exec=wot-replay-launcher %f
+Icon=wot-replay-launcher
+Terminal=false
+Categories=Game;
+MimeType=application/x-wotreplay;

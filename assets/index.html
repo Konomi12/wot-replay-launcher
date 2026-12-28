@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WoT Replay Launcher</title>
+<link rel="icon" href="icon.png">
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #1a1c18; --panel: #252821; --line: #3a3f34; --text: #ece9df; --dim: #a5a797;
+  --sand: #d3bd82; --fire: #e2572b;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, sans-serif; }
+button, input, select { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--sand); outline-offset: 2px; }
+[hidden] { display: none !important; }
+
+header { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+  padding: 12px 20px; background: var(--bg); border-bottom: 1px solid var(--line); }
+h1 { margin: 0 auto 0 0; font-size: 18px; font-weight: 650; }
+h1 small { margin-left: 8px; color: var(--dim); font-size: 13px; font-weight: 400; }
+input, select, .btn { min-height: 38px; padding: 7px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+input::placeholder { color: var(--dim); }
+#search { flex: 0 1 280px; min-width: 160px; }
+.btn { cursor: pointer; }
+.btn:hover { border-color: var(--sand); }
+.btn.main { background: var(--sand); border-color: var(--sand); color: #1a1c18; font-weight: 600; }
+
+main { padding: 20px; }
+.note { max-width: 640px; margin: 12vh auto; text-align: center; color: var(--dim); }
+.note h2 { margin: 0 0 8px; color: var(--text); font-size: 20px; }
+.note .btn { margin-top: 16px; color: var(--text); }
+#grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 16px; }
+
+.card { position: relative; display: flex; flex-direction: column; padding: 0; overflow: hidden; text-align: left; cursor: pointer;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; content-visibility: auto; contain-intrinsic-size: 230px 240px; }
+.card:hover, .card:focus-visible { border-color: var(--sand); }
+.pic { position: relative; aspect-ratio: 16 / 10; overflow: hidden; background: #30342b; }
+.pic img { position: absolute; inset: 0; width: 100%; height: 100%; }
+.pic .map { object-fit: cover; opacity: .55; }
+.pic .tank { object-fit: contain; padding: 6px; filter: drop-shadow(0 4px 6px #000a); transition: transform .18s; }
+.card:hover .tank { transform: scale(1.05); }
+.play { position: absolute; right: 10px; bottom: 10px; width: 38px; height: 38px; border-radius: 50%; background: var(--fire); opacity: 0; transition: opacity .15s; }
+.play::after { content: ""; position: absolute; left: 14px; top: 11px; border: 8px solid transparent; border-left: 13px solid #fff; border-right: 0; }
+.card:hover .play, .card:focus-visible .play { opacity: 1; }
+.old { position: absolute; left: 8px; top: 8px; padding: 2px 8px; border-radius: 4px; background: #000b; color: var(--sand); font-size: 12px; }
+.info { padding: 10px 12px 12px; }
+.info b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; font-weight: 650; }
+.info span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.info time { color: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; }
+
+dialog { width: min(600px, calc(100vw - 32px)); padding: 22px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text); }
+dialog::backdrop { background: #000a; }
+dialog h2 { margin: 0 0 16px; font-size: 18px; }
+dialog p { white-space: pre-wrap; overflow-wrap: anywhere; }
+dialog input:not([type=checkbox]), dialog select { width: 100%; background: var(--bg); }
+.field { margin-bottom: 14px; }
+.field label { display: block; margin-bottom: 4px; color: var(--dim); font-size: 13px; }
+.row { display: flex; gap: 8px; }
+.check { display: flex; gap: 10px; align-items: center; margin-bottom: 14px; }
+.end { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 20px; }
+.err { color: #ff9b7a; }
+#playing { position: fixed; inset: auto 0 0; z-index: 3; padding: 12px 20px; text-align: center; background: var(--fire); color: #fff; font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Powtórki<small id="count"></small></h1>
+  <input id="search" type="search" placeholder="Czołg, mapa, gracz, data" aria-label="Szukaj powtórki">
+  <select id="sort" aria-label="Sortowanie">
+    <option value="new">Od najnowszych</option>
+    <option value="old">Od najstarszych</option>
+    <option value="tank">Według czołgu</option>
+    <option value="map">Według mapy</option>
+  </select>
+  <button class="btn" id="file" hidden>Inny plik…</button>
+  <button class="btn" id="open-settings">Ustawienia</button>
+</header>
+<main>
+  <div id="note" class="note"><h2>Wczytuję powtórki…</h2></div>
+  <div id="grid"></div>
+</main>
+<div id="playing" role="status" hidden>Powtórka uruchomiona. Start gry może potrwać około minuty.</div>
+
+<dialog id="settings">
+  <form method="dialog">
+    <h2>Ustawienia</h2>
+    <div class="field"><label for="s-game">Folder gry (puste = wykryj)</label>
+      <div class="row"><input id="s-game"><button type="button" class="btn" data-browse="game">Wskaż…</button></div></div>
+    <div class="field"><label for="s-prefix">Prefix Protona (puste = wykryj)</label>
+      <div class="row"><input id="s-prefix"><button type="button" class="btn" data-browse="prefix">Wskaż…</button></div></div>
+    <div class="field"><label for="s-proton">Proton</label><select id="s-proton"></select></div>
+    <label class="check"><input type="checkbox" id="s-container"><span id="s-container-text"></span></label>
+    <button type="button" class="btn" id="integrate"></button>
+    <p class="err" id="s-err" role="alert" hidden></p>
+    <div class="end"><button class="btn" value="cancel" formnovalidate>Anuluj</button><button type="button" class="btn main" id="save">Zapisz</button></div>
+  </form>
+</dialog>
+
+<dialog id="msg">
+  <form method="dialog">
+    <h2 id="m-title"></h2><p id="m-text"></p>
+    <div class="end"><button class="btn" value="no" id="m-no">Anuluj</button><button class="btn main" value="yes" id="m-yes"></button></div>
+  </form>
+</dialog>
+
+<script>
+const $ = id => document.getElementById(id);
+let state = { replays: [] };
+
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) });
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.error);
+  return d;
+}
+function ask(title, text, yes, no) {
+  $('m-title').textContent = title; $('m-text').textContent = text;
+  $('m-yes').textContent = yes; $('m-no').hidden = !no;
+  const d = $('msg'); d.returnValue = ''; d.showModal();
+  return new Promise(ok => d.addEventListener('close', () => ok(d.returnValue === 'yes'), { once: true }));
+}
+const oops = e => ask('Nie udało się', e.message, 'OK');
+
+const dateFmt = new Intl.DateTimeFormat('pl', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+const fold = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ł/gi, 'l').toLowerCase();
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text) e.textContent = text;
+  return e;
+}
+function pic(cls, src) {
+  const i = el('img', cls);
+  i.loading = 'lazy'; i.alt = ''; i.src = src;
+  i.onerror = () => i.remove();
+  return i;
+}
+function card(r) {
+  const c = el('button', 'card');
+  c.title = `${r.file}\nGracz: ${r.player}\nWersja: ${r.version}`;
+  const p = el('div', 'pic');
+  if (r.mapId) p.append(pic('map', 'map/' + encodeURIComponent(r.mapId)));
+  if (r.vehicle) p.append(pic('tank', 'tank/' + encodeURIComponent(r.vehicle)));
+  p.append(el('span', 'play'));
+  if (r.old) p.append(el('span', 'old', 'Wersja ' + r.version));
+  const i = el('div', 'info');
+  const t = el('time', '', dateFmt.format(r.when * 1000));
+  t.dateTime = new Date(r.when * 1000).toISOString();
+  i.append(el('b', '', r.tank || r.file), el('span', '', r.map), t);
+  c.append(p, i);
+  c.onclick = () => play(r);
+  r.key = fold([r.tank, r.map, r.player, r.file, t.textContent].join(' '));
+  r.card = c;
+}
+function render() {
+  const words = fold($('search').value).split(/\s+/).filter(Boolean);
+  const by = {
+    new: (a, b) => b.when - a.when, old: (a, b) => a.when - b.when,
+    tank: (a, b) => a.tank.localeCompare(b.tank, 'pl') || b.when - a.when,
+    map: (a, b) => a.map.localeCompare(b.map, 'pl') || b.when - a.when,
+  }[$('sort').value];
+  const list = state.replays.filter(r => words.every(w => r.key.includes(w))).sort(by);
+  $('grid').replaceChildren(...list.map(r => r.card));
+  $('count').textContent = state.replays.length ? (words.length ? `${list.length} z ${state.replays.length}` : state.replays.length) : '';
+  const n = $('note');
+  n.hidden = !state.error && list.length > 0;
+  n.replaceChildren();
+  if (state.error) {
+    const b = el('button', 'btn', 'Otwórz ustawienia');
+    b.onclick = openSettings;
+    n.append(el('h2', '', state.error[0].toUpperCase() + state.error.slice(1)), el('div', '', state.hint), b);
+  } else if (words.length) {
+    n.append(el('h2', '', 'Nic nie pasuje'), el('div', '', 'Spróbuj innej nazwy czołgu, mapy lub daty.'));
+  } else {
+    n.append(el('h2', '', 'Nie ma jeszcze powtórek'), el('div', '', 'Włącz nagrywanie bitew w ustawieniach World of Tanks. Pojawią się tu po następnej bitwie.'));
+  }
+}
+async function load() {
+  try {
+    const next = await api('state');
+    const same = JSON.stringify(next) === state.raw;
+    next.raw = JSON.stringify(next);
+    $('playing').hidden = !next.playing;
+    if (same) return;
+    state = next;
+    state.replays.forEach(card);
+    $('file').hidden = !state.dialogs;
+    render();
+  } catch (e) { oops(e); }
+}
+async function play(r) {
+  if (r.old && !await ask('Powtórka z innej wersji', `Powtórka jest z wersji ${r.version}, a gra ma wersję ${state.version}. WoT zwykle nie odtwarza powtórek z innych wersji.`, 'Odtwórz mimo to', true)) return;
+  try { await api('play', { path: r.path }); $('playing').hidden = false; } catch (e) { oops(e); }
+}
+
+function openSettings() {
+  const { manual, found } = state;
+  $('s-game').value = manual.game || ''; $('s-game').placeholder = found.game || 'nie znaleziono';
+  $('s-prefix').value = manual.prefix || ''; $('s-prefix').placeholder = found.prefix || 'nie znaleziono';
+  const list = state.protons.slice();
+  if (manual.proton && !list.some(p => p.path === manual.proton)) list.push({ path: manual.proton, name: manual.proton });
+  const auto = manual.proton || !found.proton ? 'Wykryj automatycznie' : `Wykryj automatycznie (${found.proton.split('/').pop()})`;
+  $('s-proton').replaceChildren(new Option(auto, ''), ...list.map(p => new Option(p.name, p.path)));
+  $('s-proton').value = manual.proton || '';
+  $('s-container').checked = !manual.no_container;
+  $('s-container-text').textContent = 'Uruchamiaj w kontenerze Steama, tak jak robi to Steam' + (state.hasRuntime ? '' : ' (nie jest zainstalowany)');
+  $('integrate').textContent = state.integrated ? 'Usuń z menu i skojarzenie plików .wotreplay' : 'Dodaj do menu i otwieraj .wotreplay dwuklikiem';
+  document.querySelectorAll('[data-browse]').forEach(b => b.hidden = !state.dialogs);
+  $('s-err').hidden = true;
+  if (!$('settings').open) $('settings').showModal();
+}
+const settingsError = e => { $('s-err').textContent = e.message; $('s-err').hidden = false; };
+$('open-settings').onclick = openSettings;
+$('save').onclick = async () => {
+  try {
+    await api('settings', { game: $('s-game').value, prefix: $('s-prefix').value, proton: $('s-proton').value, no_container: !$('s-container').checked });
+    $('settings').close(); load();
+  } catch (e) { settingsError(e); }
+};
+$('integrate').onclick = async () => {
+  try {
+    await api('integrate', {});
+    state.integrated = !state.integrated;
+    $('integrate').textContent = state.integrated ? 'Usuń z menu i skojarzenie plików .wotreplay' : 'Dodaj do menu i otwieraj .wotreplay dwuklikiem';
+  } catch (e) { settingsError(e); }
+};
+document.querySelectorAll('[data-browse]').forEach(b => b.onclick = async () => {
+  const { path } = await api('browse/' + b.dataset.browse, {});
+  if (path) $('s-' + b.dataset.browse).value = path;
+});
+$('file').onclick = async () => {
+  try {
+    const r = await api('browse/replay', {});
+    if (r.path) play(r);
+  } catch (e) { oops(e); }
+};
+$('search').oninput = render;
+$('sort').onchange = render;
+window.onfocus = load;
+
+new EventSource('events').onmessage = m => {
+  const d = JSON.parse(m.data);
+  if (d.event !== 'stopped') return;
+  $('playing').hidden = true;
+  if (d.error) oops(new Error(d.error));
+  load();
+};
+load();
+</script>
+</body>
+</html>
