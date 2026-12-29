@@ -80,6 +80,16 @@ func (u *ui) openFile(dir string) (string, bool) {
 	return "", false
 }
 
+func (u *ui) openImage(dir string) (string, bool) {
+	switch u.kind {
+	case "zenity":
+		return u.run("--file-selection", "--title=Wybierz ikonę", "--filename="+dir+"/", "--file-filter=Obrazki PNG | *.png *.PNG")
+	case "kdialog":
+		return u.run("--title", "Wybierz ikonę", "--getopenfilename", dir, "*.png *.PNG|Obrazki PNG")
+	}
+	return "", false
+}
+
 func (u *ui) openDir(title, dir string) (string, bool) {
 	switch u.kind {
 	case "zenity":

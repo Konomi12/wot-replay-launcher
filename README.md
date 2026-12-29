@@ -14,6 +14,38 @@ data i mapa. Klikasz i gra się odpala, bez wpisywania poleceń Protona w termin
 W **Ustawieniach** możesz dodać program do menu i skojarzyć z nim pliki
 `.wotreplay`. Potem wystarczy dwuklik na powtórce.
 
+## Mod do gry
+
+Przycisk **Mod do gry** instaluje w World of Tanks mod, z którym powtórki
+odtwarzasz bez wychodzenia z gry. Zamknij grę, kliknij **Zainstaluj** i włącz ją ponownie.
+
+- **Lista powtórek** z czołgiem, mapą i datą: przycisk „Powtórki” na ekranie
+  logowania i w garażu albo klawisz **F9**.
+- **Oś czasu** w trakcie powtórki. Klikasz albo przeciągasz, żeby przewinąć.
+  Zielone słupki to zadane obrażenia, czerwone otrzymane (wyższy = więcej),
+  a ikonki pod osią to Twoje zniszczenia.
+- **Tempo** od 1/16 do 16x, pauza, skoki o 10 i 30 sekund oraz do poprzedniego
+  i następnego trafienia.
+- **Kamera** z nagrania, wokół czołgu albo wolny lot (WSAD, Q i E w górę i w dół,
+  I i K szybciej i wolniej, obrót z prawym przyciskiem myszy).
+- **F9** chowa i pokazuje oś czasu.
+
+![oś czasu](docs/os-czasu.png)
+
+Przy pierwszym odtworzeniu mod sam przewija powtórkę na koniec i z powrotem, żeby
+znaleźć trafienia. Trwa to kilka sekund, a wynik jest zapamiętany. Trafień w czołgi,
+których nie było widać, gra nie zapisuje w powtórce, więc nie ma ich też na osi.
+
+Z garażu gra musi Cię najpierw wylogować, bo powtórki działają tylko poza kontem.
+
+Po aktualizacji World of Tanks kliknij w tym samym miejscu **Zaktualizuj**. **Usuń mod**
+kasuje tylko jego pliki, innych modów nie rusza. Klawisz, przyciski i położenie osi
+zmienisz w `mods/configs/replay_browser.json` w folderze gry. Ikonę zniszczenia możesz
+podmienić na własny plik PNG przyciskiem w oknie moda.
+
+Mod nie zmienia niczego w zwykłych bitwach. Sam plik `.wotmod` jest też w Releases:
+na Windowsie wrzuć go do `mods/<wersja gry>/`.
+
 ## Czego potrzebuje
 
 - World of Tanks ze Steama, uruchomiony przynajmniej raz (Steam tworzy wtedy prefix).
@@ -46,10 +78,17 @@ Gdy czegoś nie znajdzie, powie czego. Wszystko można też podać w Ustawieniac
 Sprawdzone na CachyOS ze zwykłym Steamem, GE-Protonem i grą na innym dysku niż
 prefix. Steam z Flatpaka i Snapa jest obsługiwany, ale nie był testowany w praktyce.
 
+Mod był testowany z grą 2.4.2.2 na ekranie logowania i w powtórkach. Przycisk
+w garażu i Windows nie były jeszcze sprawdzone w praktyce.
+
 ## Budowanie
 
 ```sh
 ./build.sh
 ```
+
+Źródła moda są w `mod/`. Gotowy plik `assets/replay_browser.wotmod` tworzy
+`mod/build.py python2.7`, bo gra używa Pythona 2.7. Napisy w modzie używają czcionki
+Open Sans Condensed na licencji OFL.
 
 Projekt nieoficjalny, niezwiązany z Wargaming ani Valve.

@@ -100,9 +100,11 @@ func (s *server) handler(token, host string) http.Handler {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Write(indexHTML)
 	})
-	m.HandleFunc("GET /icon.png", func(w http.ResponseWriter, r *http.Request) { image(w, iconPNG) })
-	m.HandleFunc("GET /tank/{id}", func(w http.ResponseWriter, r *http.Request) { image(w, s.gameAssets().tankImage(r.PathValue("id"))) })
-	m.HandleFunc("GET /map/{id}", func(w http.ResponseWriter, r *http.Request) { image(w, s.gameAssets().mapImage(r.PathValue("id"))) })
+	m.HandleFunc("GET /icon.png", func(w http.ResponseWriter, r *http.Request) { sendImage(w, iconPNG) })
+	m.HandleFunc("GET /tank/{id}", func(w http.ResponseWriter, r *http.Request) {
+		sendImage(w, s.gameAssets().tankImage(r.PathValue("id")))
+	})
+	m.HandleFunc("GET /map/{id}", func(w http.ResponseWriter, r *http.Request) { sendImage(w, s.gameAssets().mapImage(r.PathValue("id"))) })
 	m.HandleFunc("GET /state", func(w http.ResponseWriter, r *http.Request) { reply(w, s.state(), nil) })
 	m.HandleFunc("GET /events", s.events)
 	m.HandleFunc("POST /play", s.play)
@@ -115,6 +117,7 @@ func (s *server) handler(token, host string) http.Handler {
 			reply(w, nil, integrate())
 		}
 	})
+	m.HandleFunc("POST /mod/{action}", s.mod)
 	inner := http.StripPrefix("/"+token, m)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Host != host || !strings.HasPrefix(r.URL.Path, "/"+token+"/") {
@@ -129,7 +132,7 @@ func (s *server) handler(token, host string) http.Handler {
 	})
 }
 
-func image(w http.ResponseWriter, b []byte) {
+func sendImage(w http.ResponseWriter, b []byte) {
 	if b == nil {
 		w.WriteHeader(http.StatusNotFound)
 		return
@@ -188,6 +191,9 @@ type stateJSON struct {
 	Integrated bool         `json:"integrated"`
 	Dialogs    bool         `json:"dialogs"`
 	Playing    bool         `json:"playing"`
+	Mod        string       `json:"mod"`
+	ModVersion string       `json:"modVersion"`
+	ModIcon    bool         `json:"modIcon"`
 }
 
 func (s *server) state() stateJSON {
@@ -215,6 +221,7 @@ func (s *server) state() stateJSON {
 	if st.Game == "" {
 		return out
 	}
+	out.Mod, out.ModVersion, out.ModIcon = st.modState(), modVersion, isFile(st.killIconPath())
 	a := s.gameAssets()
 	for _, r := range s.replays(st.replays()) {
 		out.Replays = append(out.Replays, replayJSON{
@@ -328,6 +335,29 @@ func (s *server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reply(w, nil, c.save())
+}
+
+// mod instaluje, usuwa i ustawia mod do gry.
+func (s *server) mod(w http.ResponseWriter, r *http.Request) {
+	st, err := detect(loadConfig())
+	if st.Game == "" {
+		reply(w, nil, err)
+		return
+	}
+	switch r.PathValue("action") {
+	case "install":
+		err = st.installMod()
+	case "uninstall":
+		err = st.uninstallMod()
+	case "icon":
+		err = nil
+		if p, _ := s.ui.openImage(home()); p != "" {
+			err = st.setKillIcon(p)
+		}
+	default:
+		err = errors.New("nieznane polecenie")
+	}
+	reply(w, map[string]any{"mod": st.modState(), "modIcon": isFile(st.killIconPath())}, err)
 }
 
 // browse pokazuje systemowe okno wyboru pliku lub folderu.

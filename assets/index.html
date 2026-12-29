@@ -77,6 +77,7 @@ dialog input:not([type=checkbox]), dialog select { width: 100%; background: var(
     <option value="map">Według mapy</option>
   </select>
   <button class="btn" id="file" hidden>Inny plik…</button>
+  <button class="btn" id="open-mod" hidden>Mod do gry</button>
   <button class="btn" id="open-settings">Ustawienia</button>
 </header>
 <main>
@@ -97,6 +98,17 @@ dialog input:not([type=checkbox]), dialog select { width: 100%; background: var(
     <button type="button" class="btn" id="integrate"></button>
     <p class="err" id="s-err" role="alert" hidden></p>
     <div class="end"><button class="btn" value="cancel" formnovalidate>Anuluj</button><button type="button" class="btn main" id="save">Zapisz</button></div>
+  </form>
+</dialog>
+
+<dialog id="mod">
+  <form method="dialog">
+    <h2>Mod do gry</h2>
+    <p>Powtórki włączysz prosto z World of Tanks: przyciskiem „Powtórki” albo klawiszem F9. W trakcie powtórki dostajesz oś czasu z trafieniami i zniszczeniami, przewijanie, zwolnione tempo i wolną kamerę.</p>
+    <p id="mod-status" role="status"></p>
+    <button type="button" class="btn" id="mod-icon"></button>
+    <p class="err" id="mod-err" role="alert" hidden></p>
+    <div class="end"><button class="btn" value="cancel">Zamknij</button><button type="button" class="btn" id="mod-remove">Usuń mod</button><button type="button" class="btn main" id="mod-install"></button></div>
   </form>
 </dialog>
 
@@ -190,6 +202,8 @@ async function load() {
     state = next;
     state.replays.forEach(card);
     $('file').hidden = !state.dialogs;
+    $('open-mod').hidden = !state.found.game;
+    if ($('mod').open) showMod();
     render();
   } catch (e) { oops(e); }
 }
@@ -214,6 +228,25 @@ function openSettings() {
   $('s-err').hidden = true;
   if (!$('settings').open) $('settings').showModal();
 }
+function showMod() {
+  const m = state.mod;
+  $('mod-status').textContent = {
+    '': 'Mod nie jest zainstalowany.',
+    old: 'Mod jest z innej wersji gry albo programu i trzeba go zaktualizować.',
+    ok: `Zainstalowany (wersja ${state.modVersion}). Będzie w grze przy następnym uruchomieniu.`,
+  }[m];
+  $('mod-install').textContent = m ? 'Zaktualizuj' : 'Zainstaluj';
+  $('mod-install').hidden = m === 'ok';
+  $('mod-remove').hidden = !m;
+  $('mod-icon').hidden = !m || !state.dialogs;
+  $('mod-icon').textContent = state.modIcon ? 'Zmień własną ikonę zniszczenia (PNG)…' : 'Ustaw własną ikonę zniszczenia (PNG)…';
+}
+$('open-mod').onclick = () => { $('mod-err').hidden = true; showMod(); $('mod').showModal(); };
+for (const [id, action] of [['mod-install', 'install'], ['mod-remove', 'uninstall'], ['mod-icon', 'icon']]) $(id).onclick = async () => {
+  $('mod-err').hidden = true;
+  try { Object.assign(state, await api('mod/' + action, {})); showMod(); }
+  catch (e) { $('mod-err').textContent = e.message; $('mod-err').hidden = false; }
+};
 const settingsError = e => { $('s-err').textContent = e.message; $('s-err').hidden = false; };
 $('open-settings').onclick = openSettings;
 $('save').onclick = async () => {

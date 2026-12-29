@@ -15,6 +15,9 @@ const usage = `WoT Replay Launcher
   PLIK.wotreplay         odtwórz powtórkę
   --install              dodaj do menu i skojarz pliki .wotreplay
   --uninstall            cofnij --install
+  --install-mod [PNG]    zainstaluj w grze mod z listą powtórek i osią czasu;
+                         PNG to własna ikona zniszczenia na osi
+  --uninstall-mod        usuń ten mod z gry
   --check                pokaż, co zostało wykryte
   --print PLIK           wypisz polecenie zamiast je uruchamiać
 `
@@ -38,6 +41,18 @@ func main() {
 		die(integrate())
 	case "--uninstall":
 		die(unintegrate())
+	case "--install-mod", "--uninstall-mod":
+		s, _ := detect(loadConfig())
+		if arg == "--install-mod" {
+			die(s.installMod())
+			if len(args) > 1 {
+				die(s.setKillIcon(args[1]))
+			}
+			fmt.Println("Zainstalowano:", s.modPath())
+		} else {
+			die(s.uninstallMod())
+			fmt.Println("Usunięto mod.")
+		}
 	case "--check":
 		s, err := detect(loadConfig())
 		fmt.Printf("Steam:    %s (flatpak: %v)\nGra:      %s\nWersja:   %s\nPrefix:   %s\nProton:   %s\nKontener: %s\n",
