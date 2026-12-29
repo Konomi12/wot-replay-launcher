@@ -1,0 +1,616 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Odtwarzacz powtórek WoT</title>
+<style>
+:root{--bg:#15181a;--panel:#1d2124;--line:#31373b;--text:#e8e6df;--dim:#9aa19f;--ally:#6fd08c;--enemy:#ff7a5c;--me:#ffd166;color-scheme:dark}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--text);font:14px/1.4 system-ui,"Segoe UI",Roboto,sans-serif;font-variant-numeric:tabular-nums}
+button,select{font:inherit;color:inherit;background:#2a3034;border:1px solid var(--line);border-radius:5px;padding:6px 11px;cursor:pointer}
+button:hover{background:#353c41}
+button[aria-pressed=true]{background:var(--me);color:#1a1a1a;border-color:var(--me)}
+:focus-visible{outline:2px solid var(--me);outline-offset:1px}
+#start{min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px}
+#start h1{font-size:26px;margin:0;text-wrap:balance}
+#start p{margin:0;color:var(--dim);max-width:54ch;text-align:center}
+.pick{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.pick button{padding:10px 18px}
+.pick .main{background:var(--me);border-color:var(--me);color:#1a1a1a;font-weight:600}
+#msg{color:var(--enemy)!important;min-height:1.4em}
+#list{width:min(680px,100%);max-height:50vh;overflow:auto;display:grid;gap:4px}
+#list button{display:grid;grid-template-columns:1fr 1fr auto;gap:12px;text-align:left;padding:9px 12px;background:var(--panel)}
+#list span:last-child{color:var(--dim)}
+body.drag::after{content:"Upuść powtórkę";position:fixed;inset:12px;border:2px dashed var(--me);border-radius:10px;display:grid;place-items:center;font-size:24px;background:#15181ae0;z-index:9}
+#play{height:100%;display:grid;grid-template:auto minmax(0,1fr) auto/clamp(150px,19vw,270px) minmax(0,1fr) clamp(150px,19vw,270px)}
+header{grid-column:1/-1;display:flex;align-items:center;gap:14px;padding:8px 12px;border-bottom:1px solid var(--line)}
+header .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+header .t span{color:var(--dim)}
+#score{font-size:20px;font-weight:650;white-space:nowrap}
+.a{color:var(--ally)}.e{color:var(--enemy)}
+.team{overflow:auto;padding:6px;min-height:0}
+.row{display:block;width:100%;text-align:left;border:1px solid transparent;background:none;padding:4px 7px;position:relative}
+.row div{display:flex;gap:6px;justify-content:space-between}
+.row b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row small{color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row b+small{flex:none}
+.row i{font-style:normal;color:var(--dim);font-size:11px;margin-right:4px}
+.row .hp{height:3px;background:#3a4145;margin-top:3px;display:block}
+.row .hp u{display:block;height:100%;background:currentColor}
+.row.dead{opacity:.42}.row.me b{color:var(--me)}
+.row.sel{border-color:var(--me);background:var(--panel)}
+#stage{position:relative;min-height:0;overflow:hidden}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
+#ov{pointer-events:none}
+#stage:not(.d3) #gl,#stage:not(.d3) #ov{display:none}
+.d3 #cv{inset:auto 8px 8px auto;width:clamp(120px,26%,230px);height:auto;aspect-ratio:1;border:1px solid #0008;border-radius:4px;background:#15181a;cursor:pointer}
+#load{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);background:#15181ae6;padding:7px 14px;border-radius:5px;max-width:90%}
+#feed{position:absolute;top:8px;left:8px;display:grid;gap:3px;pointer-events:none;font-size:13px}
+#feed div{background:#15181ad0;padding:3px 8px;border-radius:4px;width:fit-content}
+#cap{position:absolute;top:8px;right:8px;background:#15181ad0;padding:4px 10px;border-radius:4px}
+footer{grid-column:1/-1;border-top:1px solid var(--line);padding:8px 12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#toggle{min-width:88px}
+#cams{display:inline-flex;gap:4px}
+#play{background:var(--bg)}
+#clock{min-width:104px;text-align:center}
+#bar{flex:1 1 220px;position:relative;height:30px}
+#bar input{position:absolute;inset:0;width:100%;margin:0;accent-color:var(--me)}
+#marks{position:absolute;left:8px;right:8px;top:0;height:7px;pointer-events:none}
+#marks s{position:absolute;width:2px;height:7px;background:currentColor}
+dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;width:min(900px,94vw);max-height:88vh;padding:16px}
+dialog::backdrop{background:#000a}
+.wrap{overflow:auto;max-height:66vh}
+table{border-collapse:collapse;width:100%}
+th,td{padding:5px 9px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+th{color:var(--dim);font-weight:500;position:sticky;top:0;background:var(--panel)}
+th:nth-child(-n+2),td:nth-child(-n+2){text-align:left}
+dialog form{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+dialog h2{margin:0;font-size:18px}
+@media(max-width:760px){
+ #play{grid-template:auto minmax(260px,58vh) auto auto/1fr 1fr;height:auto;min-height:100%}
+ #stage{grid-column:1/-1;grid-row:2}footer{grid-row:3}.team{grid-row:4}
+}
+</style>
+</head>
+<body>
+<main id="start">
+  <h1>Odtwarzacz powtórek World of Tanks</h1>
+  <p>Przeciągnij tu plik .wotreplay. Obejrzysz bitwę w 3D z kamerą za dowolnym czołgiem. Gra nie jest potrzebna, a plik nie opuszcza Twojego komputera.</p>
+  <div class="pick"><button class="main" id="pickFile">Wybierz powtórkę</button><button id="pickDir">Wybierz folder</button></div>
+  <p id="msg" role="alert"></p>
+  <div id="list"></div>
+</main>
+<input type="file" id="file" accept=".wotreplay" hidden><input type="file" id="dir" webkitdirectory hidden>
+<div id="play" hidden>
+  <header><button id="back">Inna powtórka</button><div class="t" id="title"></div><div id="score"></div><button id="results">Wyniki</button></header>
+  <section class="team a" id="allies" aria-label="Sojusznicy"></section>
+  <div id="stage"><canvas id="gl"></canvas><canvas id="ov"></canvas><canvas id="cv"></canvas><div id="load" hidden></div><div id="feed"></div><div id="cap" hidden></div></div>
+  <section class="team e" id="enemies" aria-label="Przeciwnicy"></section>
+  <footer>
+    <button id="toggle">Odtwórz</button><span id="clock"></span>
+    <div id="bar"><div id="marks"></div><input type="range" id="seek" min="0" step="0.1" aria-label="Czas bitwy"></div>
+    <select id="speed" aria-label="Prędkość"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option><option value="16">16×</option></select>
+    <button id="mode3" aria-pressed="false">3D</button><span id="cams"><button data-cam="follow" aria-pressed="true">Za czołgiem</button><button data-cam="gun" aria-pressed="false">Celownik</button><button data-cam="free" aria-pressed="false">Wolna kamera</button></span><button id="names" aria-pressed="true">Nazwy</button><button id="trail" aria-pressed="false">Ślad</button><button id="fit">Cała mapa</button><button id="full">Pełny ekran</button>
+  </footer>
+</div>
+<dialog id="dlg"><form method="dialog"><h2>Wyniki bitwy</h2><button>Zamknij</button></form><div class="wrap"><table id="tbl"></table></div></dialog>
+<script>
+"use strict";
+const DATA = /*DATA*/null;
+const $ = id => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+
+/* ---------- plik powtórki ---------- */
+const MAGIC = 0x11343212;
+const utf8 = new TextDecoder();
+
+function readHeader(buf) {
+  const v = new DataView(buf);
+  if (buf.byteLength < 12 || v.getUint32(0, true) !== MAGIC)
+    throw Error("To nie jest gotowa powtórka WoT. Plik temp.wotreplay to bitwa, której gra nie zdążyła zapisać.");
+  const blocks = [];
+  let o = 8;
+  for (let i = v.getUint32(4, true); i > 0; i--) {
+    if (o + 4 > buf.byteLength) throw Error("Powtórka jest niekompletna.");
+    const n = v.getUint32(o, true);
+    if (o + 4 + n > buf.byteLength) throw Error("Powtórka jest niekompletna.");
+    blocks.push(JSON.parse(utf8.decode(new Uint8Array(buf, o + 4, n))));
+    o += 4 + n;
+  }
+  if (!blocks.length) throw Error("Powtórka nie ma nagłówka.");
+  return { blocks, offset: o };
+}
+
+function decrypt(buf, o) {
+  const raw = Uint8Array.from(atob(DATA.bf), c => c.charCodeAt(0));
+  const wv = new DataView(raw.buffer), w = new Uint32Array(1042);
+  for (let i = 0; i < 1042; i++) w[i] = wv.getUint32(i * 4, true);
+  const n = (buf.byteLength - o) >> 3, src = new DataView(buf, o), out = new Uint8Array(n * 8), dst = new DataView(out.buffer);
+  let pl = 0, pr = 0;
+  for (let i = 0; i < n; i++) {
+    let l = src.getUint32(i * 8), r = src.getUint32(i * 8 + 4), t;
+    for (let j = 17; j > 1; j--) {
+      l = (l ^ w[j]) >>> 0;
+      r = (r ^ ((((w[18 + (l >>> 24)] + w[274 + (l >>> 16 & 255)]) ^ w[530 + (l >>> 8 & 255)]) >>> 0) + w[786 + (l & 255)])) >>> 0;
+      t = l; l = r; r = t;
+    }
+    pl ^= r ^ w[0]; pr ^= l ^ w[1];   // każdy blok jest zxorowany z poprzednim jawnym
+    dst.setUint32(i * 8, pl); dst.setUint32(i * 8 + 4, pr);
+  }
+  return out;
+}
+
+async function unpack(buf, o) {
+  if (o + 8 > buf.byteLength) throw Error("Ta powtórka nie zawiera przebiegu bitwy.");
+  const size = new DataView(buf).getUint32(o + 4, true);
+  const plain = decrypt(buf, o + 8);
+  if (size > plain.length) throw Error("Powtórka jest niekompletna.");
+  try {
+    const s = new Blob([plain.subarray(0, size)]).stream().pipeThrough(new DecompressionStream("deflate"));
+    return await new Response(s).arrayBuffer();
+  } catch { throw Error("Nie udało się rozpakować przebiegu bitwy. Plik jest uszkodzony albo ma nieznany format."); }
+}
+
+/* ---------- przebieg bitwy ----------
+   Numery metod i właściwości zmieniają się między łatkami gry, więc zamiast
+   wpisywać je na sztywno, rozpoznajemy je po kształcie danych. */
+function decode(blocks, raw) {
+  const head = blocks[0], v = new DataView(raw), bytes = new Uint8Array(raw);
+  const res = Array.isArray(blocks[1]) ? blocks[1][0] : null;
+  const roster = (Array.isArray(blocks[1]) && blocks[1][1]) || head.vehicles || {};
+  const first = head.vehicles || roster;
+  const tanks = new Map();
+  for (const [id, a] of Object.entries({ ...roster, ...first })) {
+    const info = DATA.tanks[a.vehicleType] || [];
+    const r = res && res.vehicles && res.vehicles[id];
+    tanks.set(+id, {
+      id: +id, type: a.vehicleType || "", kit: null, alias: [a.name, a.fakeName], name: a.name || a.fakeName || "?", clan: a.clanAbbrev || "", team: a.team,
+      tank: info[0] || String(a.vehicleType || "?").replace(/^.*?:([A-Za-z]+\d+_)?/, "").replace(/_/g, " "),
+      cls: info[1] || "", tier: info[2] || 0, max: a.maxHealth || 0,
+      pos: [], gun: [], hp: [], seen: [], dead: Infinity, killer: 0, res: Array.isArray(r) ? r[0] : r || null });
+  }
+  const me = [...tanks.values()].find(t => t.name === head.playerName) || null;
+  const map = DATA.maps[head.mapName] || null, mode = map && map.modes[head.gameplayID] || {};
+  const box = mode.box || (map && map.box);
+
+  const props = new Map(), vm = new Map(), am = new Map(), kills = [], caps = [];
+  const push = (m, k, x) => { const a = m.get(k); a ? a.push(x) : m.set(k, [x]); };
+  let start = 0, over = 0, end = 0, o = 0;
+  while (o + 12 <= raw.byteLength) {
+    const n = v.getUint32(o, true), type = v.getUint32(o + 4, true), t = v.getFloat32(o + 8, true), p = o + 12;
+    o = p + n;
+    if (type === 0xffffffff || o > raw.byteLength) break;
+    if (t > end && t < 1e5) end = t;
+    const tk = n >= 4 ? tanks.get(v.getUint32(p, true)) : null;
+    if (type === 0x0a && tk && n >= 44) {
+      if (!tk.seen.length || tk.seen.at(-1)[1] !== Infinity) tk.seen.push([t, Infinity]);
+      tk.pos.push([t, v.getFloat32(p + 8, true), v.getFloat32(p + 16, true), v.getFloat32(p + 32, true), v.getFloat32(p + 12, true), v.getFloat32(p + 36, true), v.getFloat32(p + 40, true)]);
+    } else if (type === 0x05 && tk && !tk.kit) tk.kit = findKit(tk, p, n);
+    else if (type === 0x04 && tk && tk.seen.length) tk.seen.at(-1)[1] = Math.min(tk.seen.at(-1)[1], t);
+    else if (type === 0x07 && tk && n === 14) push(props, v.getUint32(p + 4, true), [t, tk, v.getUint16(p + 12, true)]);
+    else if (type === 0x08 && n >= 12) push(tk ? vm : am, v.getUint32(p + 4, true), [t, tk, p + 12, n - 12]);
+    else if (type === 0x16 && n >= 4) { const s = v.getUint32(p, true); if (s === 3) start = t; if (s === 4 && !over) over = t; }
+    else if (type === 0x37) findKill(t, p, n);
+  }
+
+  // Zaraz za nickiem jest opis pojazdu: naród i typ, potem numery części po 2 bajty.
+  function findKit(tk, p, n) {
+    for (const name of tk.alias) {
+      const w = name ? new TextEncoder().encode(name) : [];
+      if (w.length) for (let i = p + 38; i + w.length + 15 < p + n; i++) {
+        let k = 0; while (k < w.length && bytes[i + k] === w[k]) k++;
+        const s = i + w.length + 1;
+        if (k === w.length && bytes[s - 1] >= 14 && (bytes[s] & 15) === 1) return [v.getUint16(s + 2, true), v.getUint16(s + 10, true), v.getUint16(s + 12, true)];
+      }
+    }
+    return null;
+  }
+
+  // Zniszczenie: słownik {"deathOrder": n}, a za nim numer ofiary i sprawcy.
+  function findKill(t, p, n) {
+    const word = "deathOrder";
+    for (let i = p; i + word.length < p + n; i++) {
+      if (bytes[i] !== 100) continue;
+      let k = 1;
+      while (k < word.length && bytes[i + k] === word.charCodeAt(k)) k++;
+      if (k < word.length) continue;
+      for (let j = i + k; j + 8 <= p + n; j++) {
+        const a = tanks.get(v.getUint32(j, true));
+        if (a) { kill(t, a, v.getUint32(j + 4, true)); return; }
+      }
+    }
+  }
+  function kill(t, a, by) {
+    if (a.dead !== Infinity) return;
+    a.dead = t; a.killer = tanks.has(by) ? by : 0;
+    kills.push({ t, a, by: tanks.get(by) || null });
+  }
+  // Wybiera z grupy pakietów numer, którego dane najczęściej pasują do wzoru.
+  const best = (groups, test, min = 0.9) => {
+    let win = null, top = 0;
+    for (const [k, list] of groups) {
+      const ok = list.reduce((s, x) => s + (test(x) ? 1 : 0), 0);
+      if (ok / list.length >= min && ok > top) { top = ok; win = k; }
+    }
+    return win === null ? [] : groups.get(win);
+  };
+  const near = (p, m = 400) => {
+    const x = v.getFloat32(p, true), y = v.getFloat32(p + 4, true), z = v.getFloat32(p + 8, true);
+    const b = box || [-1000, -1000, 1000, 1000];
+    return Number.isFinite(x + y + z) && Math.abs(y) < 2000 && x > b[0] - m && x < b[2] + m && z > b[1] - m && z < b[3] + m;
+  };
+
+  // Kąt wieży: 10 bitów obrotu + 6 bitów pochylenia lufy. Zmienia się najczęściej.
+  let gunKey = null, gunMax = 0;
+  for (const [k, l] of props) if (l.length > gunMax) { gunMax = l.length; gunKey = k; }
+  if (gunKey !== null) for (const [t, tk, x] of props.get(gunKey)) tk.gun.push([t, (x >> 6) / 1024 * 2 * Math.PI - Math.PI, (x & 63) / 63]);
+  props.delete(gunKey);
+
+  // Trafienie: nowe HP, stare HP, sprawca.
+  const hits = [];
+  for (const [t, tk, p] of best(vm, ([, tk, p, n]) => {
+    if (n < 9 || n > 16) return false;
+    const now = v.getInt16(p, true), was = v.getInt16(p + 2, true), by = v.getUint32(p + 4, true);
+    return now <= was && was > 0 && was <= tk.max * 1.5 && (by === 0 || tanks.has(by));
+  })) {
+    const now = Math.max(0, v.getInt16(p, true)), was = Math.max(0, v.getInt16(p + 2, true)), by = tanks.get(v.getUint32(p + 4, true)) || null;
+    tk.hp.push([t, now]);
+    if (was > now) hits.push({ t, a: tk, by, now, dmg: was - now });
+    if (now === 0 && !kills.some(k => k.a === tk)) tk.fatal = [t, by ? by.id : 0];
+  }
+  const s16 = x => x > 32767 ? x - 65536 : x;
+  // Właściwość HP to ta, która powtarza wartości z trafień.
+  const known = new Set(hits.map(h => h.a.id + ":" + h.now));
+  for (const [t, tk, x] of best(props, ([, tk, x]) => known.has(tk.id + ":" + Math.max(0, s16(x))), 0.3)) tk.hp.push([t, Math.max(0, s16(x))]);
+
+  // Gdy brak zapisu zniszczenia: zerowe HP, a w ostateczności czas życia z wyników.
+  for (const tk of tanks.values()) {
+    if (tk.dead === Infinity && tk.fatal) kill(tk.fatal[0], tk, tk.fatal[1]);
+    if (tk.dead === Infinity && tk.res && tk.res.killerID && tk.res.lifeTime) kill(start + tk.res.lifeTime, tk, tk.res.killerID);
+    tk.hp.sort((a, b) => a[0] - b[0]);
+  }
+  kills.sort((a, b) => a.t - b.t);
+
+  // Pociski: strzelec, numer strzału, ..., punkt startu, prędkość.
+  const shots = [], open = new Map();
+  const tracers = best(am, ([, , p, n]) => n >= 48 && n <= 64 && tanks.has(v.getUint32(p, true)) && near(p + 16) &&
+    Math.hypot(v.getFloat32(p + 28, true), v.getFloat32(p + 32, true), v.getFloat32(p + 36, true)) > 50);
+  for (const [t, , p] of tracers) {
+    const s = { t, by: tanks.get(v.getUint32(p, true)), id: v.getUint32(p + 4, true), x: v.getFloat32(p + 16, true), y: v.getFloat32(p + 20, true), z: v.getFloat32(p + 24, true),
+      vx: v.getFloat32(p + 28, true), vy: v.getFloat32(p + 32, true), vz: v.getFloat32(p + 36, true), g: Math.max(0, Math.min(200, v.getFloat32(p + 40, true) || 0)), end: t + 0.7 };
+    shots.push(s); push(open, s.id, s);
+  }
+  if (tracers.length) for (const list of am.values()) {
+    if (list === tracers) continue;
+    for (const [t, , p, n] of list) {
+      if (n < 16) continue;
+      const s = (open.get(v.getUint32(p, true)) || []).findLast(s => s.t <= t && t - s.t < 20);
+      const q = n === 16 ? p + 4 : n >= 24 ? p + 12 : 0;
+      if (s && !s.hit && q && near(q, 100)) { s.hit = true; s.ex = v.getFloat32(q, true); s.ey = v.getFloat32(q + 4, true); s.ez = v.getFloat32(q + 8, true); s.end = Math.max(t, s.t + 0.15); }
+    }
+  }
+
+  for (const s of shots) if (!s.hit) { const T = s.end - s.t; s.ex = s.x + s.vx * T; s.ey = s.y + s.vy * T - s.g * T * T / 2; s.ez = s.z + s.vz * T; }
+  // Przejechana droga (wstecz ujemna) kręci gąsienicami.
+  for (const tk of tanks.values()) { let run = 0; tk.pos.forEach((q, i) => { const o = tk.pos[i - 1]; if (o && q[0] - o[0] < 1) run += (q[1] - o[1]) * Math.sin(q[3]) + (q[2] - o[2]) * Math.cos(q[3]); q[7] = run; }); }
+
+  // Zajmowanie bazy: krotka (drużyna, baza, punkty, czas, ilu zajmuje, czy przerwane).
+  for (const list of am.values()) for (const [t, , p, n] of list) {
+    if (n < 12 || bytes[p] !== 8 || bytes[p + 1] !== n - 2 || bytes[p + 2] !== 0x80 || bytes[p + 4] !== 0x28) continue;
+    const nums = []; let q = p + 5;
+    while (nums.length < 5 && q < p + n) {
+      if (bytes[q] === 0x4b) { nums.push(bytes[q + 1]); q += 2; }
+      else if (bytes[q] === 0x4d) { nums.push(v.getUint16(q + 1, true)); q += 3; }
+      else if (bytes[q] === 0x4e) { nums.push(0); q++; }
+      else break;
+    }
+    if (nums.length === 5) caps.push({ t, team: nums[0], base: nums[1], pts: nums[2] });
+  }
+  return { head, res, tanks, me, map, mode, box, kills, hits, shots, caps, start, over: over || end, end };
+}
+
+/*VIEW3D*/
+
+/* ---------- odtwarzanie ---------- */
+let B = null, time = 0, playing = false, last = 0, sel = null, ticket = 0;
+let zoom = 1, cx = 0.5, cy = 0.5, showNames = true, showTrail = false, img = null;
+const cv = $("cv"), g = cv.getContext("2d"), rows = new Map();
+
+// Indeks ostatniego wpisu nie późniejszego niż t (wpisy są po kolei).
+function at(list, t) {
+  let lo = 0, hi = list.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; list[m][0] <= t ? lo = m + 1 : hi = m; }
+  return lo - 1;
+}
+const turn = (a, b, k) => { let d = (b - a) % (2 * Math.PI); if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; return a + d * k; };
+function place(tk, t) {
+  const i = at(tk.pos, t);
+  if (i < 0) return null;
+  const a = tk.pos[i], b = tk.pos[i + 1], s = tk.seen[at(tk.seen, t)];
+  const r = { x: a[1], z: a[2], yaw: a[3], y: a[4], pitch: a[5], roll: a[6], run: a[7], vis: !!s && t <= s[1] };
+  if (b && b[0] - a[0] < 1 && r.vis) { const k = (t - a[0]) / (b[0] - a[0] || 1); r.x += (b[1] - a[1]) * k; r.z += (b[2] - a[2]) * k; r.yaw = turn(a[3], b[3], k); r.y += (b[4] - a[4]) * k; r.pitch += (b[5] - a[5]) * k; r.roll += (b[6] - a[6]) * k; r.run += (b[7] - a[7]) * k; }
+  const j = at(tk.gun, t);
+  let g0 = j < 0 ? [0, 0, .5] : tk.gun[j], g1 = tk.gun[j + 1], gy = g0[1]; r.lift = g0[2];
+  if (j >= 0 && g1 && g1[0] - g0[0] < .5) { const k = (t - g0[0]) / (g1[0] - g0[0] || 1); gy = turn(g0[1], g1[1], k); r.lift += (g1[2] - g0[2]) * k; }
+  r.gun = r.yaw + gy;
+  return r;
+}
+const health = (tk, t) => { if (t >= tk.dead) return 0; const i = at(tk.hp, t); return i < 0 ? tk.max : tk.hp[i][1]; };
+const ally = tk => B.me ? tk.team === B.me.team : tk.team === 1;
+const color = tk => tk === B.me ? "#ffd166" : ally(tk) ? "#6fd08c" : "#ff7a5c";
+const mmss = s => { const n = Math.max(0, Math.floor(s)); return Math.floor(n / 60) + ":" + String(n % 60).padStart(2, "0"); };
+
+function view() {
+  const w = cv.clientWidth, h = cv.clientHeight, s = Math.min(w, h) * zoom, [x0, z0, x1, z1] = B.box;
+  const ox = w / 2 - cx * s, oy = h / 2 - cy * s;
+  return { w, h, s, ox, oy, m: s / (x1 - x0), X: x => ox + (x - x0) / (x1 - x0) * s, Y: z => oy + (z1 - z) / (z1 - z0) * s };
+}
+function draw() {
+  const d = devicePixelRatio || 1, V = view();
+  const W = Math.round(V.w * d), H = Math.round(V.h * d);
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+  g.setTransform(d, 0, 0, d, 0, 0);
+  g.clearRect(0, 0, V.w, V.h);
+  if (img && img.complete && img.naturalWidth) { g.globalAlpha = .82; g.drawImage(img, V.ox, V.oy, V.s, V.s); g.globalAlpha = 1; }
+  else { g.fillStyle = "#23292c"; g.fillRect(V.ox, V.oy, V.s, V.s); }
+  g.strokeStyle = "#0004"; g.lineWidth = 1; g.beginPath();
+  for (let i = 0; i <= 10; i++) { const k = i * V.s / 10; g.moveTo(V.ox + k, V.oy); g.lineTo(V.ox + k, V.oy + V.s); g.moveTo(V.ox, V.oy + k); g.lineTo(V.ox + V.s, V.oy + k); }
+  g.stroke();
+  for (const [team, x, z] of B.mode.bases || []) {
+    g.strokeStyle = !team ? "#eee" : team === (B.me ? B.me.team : 1) ? "#6fd08c" : "#ff7a5c";
+    g.lineWidth = 2; g.beginPath(); g.arc(V.X(x), V.Y(z), Math.max(8, 50 * V.m), 0, 7); g.stroke();
+  }
+  const mini = d3, size = mini ? 4.5 : Math.max(7, Math.min(13, V.s / 75)), list = [...B.tanks.values()];
+  if (showTrail && sel) {
+    g.strokeStyle = color(sel); g.lineWidth = 2; g.globalAlpha = .75; g.beginPath();
+    const n = at(sel.pos, time); let prev = -9;
+    for (let i = 0; i <= n; i += 3) { const p = sel.pos[i]; p[0] - prev > 2 ? g.moveTo(V.X(p[1]), V.Y(p[2])) : g.lineTo(V.X(p[1]), V.Y(p[2])); prev = p[0]; }
+    g.stroke(); g.globalAlpha = 1;
+  }
+  const at2 = new Map(list.map(tk => [tk, place(tk, Math.min(time, tk.dead))]));
+  list.sort((a, b) => (time < a.dead) - (time < b.dead) || (a === B.me) - (b === B.me));
+  for (const tk of list) {
+    const p = at2.get(tk); if (!p) continue;
+    const x = V.X(p.x), y = V.Y(p.z), c = color(tk);
+    if (time >= tk.dead) {
+      g.strokeStyle = c; g.globalAlpha = .55; g.lineWidth = 2; g.beginPath();
+      const k = size * .5; g.moveTo(x - k, y - k); g.lineTo(x + k, y + k); g.moveTo(x + k, y - k); g.lineTo(x - k, y + k); g.stroke(); g.globalAlpha = 1; continue;
+    }
+    g.globalAlpha = p.vis ? 1 : .35;
+    g.save(); g.translate(x, y);
+    g.save(); g.rotate(p.yaw); g.fillStyle = c; g.strokeStyle = "#101214"; g.lineWidth = 1.5; g.beginPath();
+    const L = size, S = size * .68;
+    if (tk.cls === "TD") { g.moveTo(0, -L * 1.1); g.lineTo(S * 1.1, L * .8); g.lineTo(-S * 1.1, L * .8); }
+    else if (tk.cls === "SPG") g.rect(-S, -S, 2 * S, 2 * S);
+    else { const q = tk.cls === "HT" ? 1.2 : tk.cls === "LT" ? .75 : 1; g.moveTo(0, -L * 1.15); g.lineTo(S * q, -L * .45); g.lineTo(S * q, L * .9); g.lineTo(-S * q, L * .9); g.lineTo(-S * q, -L * .45); }
+    g.closePath(); g.fill(); g.stroke(); g.restore();
+    g.save(); g.rotate(p.gun); g.strokeStyle = "#101214"; g.lineWidth = 4; g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -size * 2); g.stroke();
+    g.strokeStyle = "#fff"; g.lineWidth = 1.8; g.stroke(); g.restore();
+    if (tk === sel) { g.strokeStyle = "#fff"; g.lineWidth = 2; g.beginPath(); g.arc(0, 0, size * 1.9, 0, 7); g.stroke(); }
+    const bw = size * 2.6, f = tk.max ? Math.min(1, health(tk, time) / tk.max) : 1, by = size * 1.6;
+    g.fillStyle = "#101214"; g.fillRect(-bw / 2 - 1, by - 1, bw + 2, 5); g.fillStyle = c; g.fillRect(-bw / 2, by, bw * f, 3);
+    if (!mini && (showNames || tk === sel)) label(tk.tank, 0, by + 15, c);
+    g.restore(); g.globalAlpha = 1;
+  }
+  for (const s of B.shots) {
+    if (s.t > time || time > s.end + .35) continue;
+    const k = Math.min(1, (time - s.t) / (s.end - s.t));
+    const ex = s.hit ? s.ex : s.x + s.vx * (s.end - s.t), ez = s.hit ? s.ez : s.z + s.vz * (s.end - s.t);
+    const hx = s.x + (ex - s.x) * k, hz = s.z + (ez - s.z) * k, b = Math.max(0, k - .5);
+    g.strokeStyle = s.by === B.me ? "#ffd166" : ally(s.by) ? "#b9f5cb" : "#ffc2b3"; g.lineWidth = 2;
+    g.globalAlpha = time > s.end ? 1 - (time - s.end) / .35 : 1;
+    g.beginPath(); g.moveTo(V.X(s.x + (ex - s.x) * b), V.Y(s.z + (ez - s.z) * b)); g.lineTo(V.X(hx), V.Y(hz)); g.stroke();
+    if (time > s.end && s.hit) { g.beginPath(); g.arc(V.X(ex), V.Y(ez), 3 + (time - s.end) * 22, 0, 7); g.stroke(); }
+    g.globalAlpha = 1;
+  }
+  if (mini) { // skąd i dokąd patrzy kamera
+    const c = V3.cam, x = V.X(c.eye[0]), y = V.Y(c.eye[2]); g.fillStyle = "#ffffff40"; g.beginPath(); g.moveTo(x, y); g.arc(x, y, 38, c.yaw - Math.PI / 2 - .5, c.yaw - Math.PI / 2 + .5); g.fill(); return;
+  }
+  for (const h of B.hits) {
+    const a = time - h.t; if (a < 0 || a > 1.8) continue;
+    const p = place(h.a, h.t); if (!p) continue;
+    g.globalAlpha = 1 - a / 1.8; label("-" + h.dmg, V.X(p.x), V.Y(p.z) - size * 1.8 - a * 14, "#fff", 700); g.globalAlpha = 1;
+  }
+}
+function label(s, x, y, c, weight = 500) {
+  g.font = `${weight} 12px system-ui,sans-serif`; g.textAlign = "center"; g.lineWidth = 3; g.lineJoin = "round";
+  g.strokeStyle = "#101214"; g.strokeText(s, x, y); g.fillStyle = c; g.fillText(s, x, y);
+}
+
+function panel() {
+  let a = 0, e = 0;
+  for (const [tk, r] of rows) {
+    const dead = time >= tk.dead, hp = health(tk, time);
+    if (dead) ally(tk) ? e++ : a++;
+    r.row.classList.toggle("dead", dead); r.row.classList.toggle("sel", tk === sel);
+    const text = dead ? "zniszczony" : String(hp);
+    if (r.hp.textContent !== text) { r.hp.textContent = text; r.bar.style.width = (tk.max ? Math.min(100, hp / tk.max * 100) : 100) + "%"; }
+  }
+  $("score").replaceChildren(el("span", "a", a), " : ", el("span", "e", e));
+  $("feed").replaceChildren(...B.kills.filter(k => k.t <= time && time - k.t < 8).slice(-5).map(k => {
+    const d = el("div");
+    if (k.by) d.append(el("span", ally(k.by) ? "a" : "e", k.by.name + " (" + k.by.tank + ")"), " zniszczył ");
+    d.append(el("span", ally(k.a) ? "a" : "e", k.a.name + " (" + k.a.tank + ")"));
+    if (!k.by) d.append(" zniszczony");
+    return d;
+  }));
+  const last = B.caps.findLast(c => c.t <= time), show = last && last.pts > 0 && time - last.t < 3;
+  $("cap").hidden = !show;
+  if (show) $("cap").textContent = "Zajmowanie bazy " + (last.team ? (last.team === (B.me ? B.me.team : 1) ? "sojuszników" : "przeciwników") : "neutralnej") + ": " + last.pts + "%";
+  const t = time - B.start;
+  $("clock").textContent = (t < 0 ? "start za " + mmss(-t + .99) : mmss(t)) + " / " + mmss(B.over - B.start);
+  $("seek").value = time;
+}
+let d3 = false, d3last = 0;
+function set3d(on) {
+  d3 = on; $("stage").classList.toggle("d3", on); $("mode3").setAttribute("aria-pressed", on); $("cams").hidden = !on; $("fit").hidden = $("trail").hidden = on;
+  zoom = 1; cx = cy = .5; refresh();
+  if (on) { d3last = performance.now(); requestAnimationFrame(loop3d); }
+}
+function loop3d(now) {
+  if (!d3 || !B) return;
+  V3.frame(Math.min(.1, (now - d3last) / 1000)); d3last = now;
+  if (!playing) draw();
+  requestAnimationFrame(loop3d);
+}
+async function start3d(b) {
+  const note = $("load"), say = s => { note.textContent = s; note.hidden = !s; };
+  $("mode3").disabled = true;
+  try { if (await V3.load(b, say)) { $("mode3").disabled = false; say(""); V3.setMode("follow"); set3d(true); } }
+  catch (e) { if (B === b) { say("Bez widoku 3D: " + e.message + "."); setTimeout(() => { if (B === b) say(""); }, 9000); } }
+}
+const refresh = () => { if (B) { draw(); panel(); } };
+function setPlaying(p) {
+  if (p && time >= B.end) time = B.start;
+  playing = p; $("toggle").textContent = p ? "Pauza" : "Odtwórz"; last = performance.now();
+  if (p) requestAnimationFrame(tick);
+}
+function tick(now) {
+  if (!playing || !B) return;
+  time = Math.min(B.end, time + Math.min(.25, (now - last) / 1000) * +$("speed").value); last = now;
+  if (time >= B.end) setPlaying(false);
+  refresh();
+  if (playing) requestAnimationFrame(tick);
+}
+const seek = t => { time = Math.max(0, Math.min(B.end, t)); refresh(); };
+const select = tk => { sel = sel === tk && !d3 ? null : tk; if (d3 && V3.cam.mode === "free") V3.setMode("follow"); refresh(); };
+
+/* ---------- ekrany ---------- */
+async function openFile(file) {
+  const mine = ++ticket;
+  $("msg").textContent = "Wczytuję…";
+  try {
+    const buf = await file.arrayBuffer(), h = readHeader(buf);
+    const battle = decode(h.blocks, await unpack(buf, h.offset));
+    if (mine !== ticket) return;
+    if (![...battle.tanks.values()].some(t => t.pos.length)) throw Error("Nie znalazłem w tej powtórce pozycji czołgów.");
+    show(battle);
+    $("msg").textContent = "";
+  } catch (e) { if (mine === ticket) { stop(); $("msg").textContent = (file.name ? file.name + ": " : "") + e.message; } }
+}
+function stop() { playing = false; B = null; d3 = false; V3.unload(); if (document.fullscreenElement) document.exitFullscreen(); $("play").hidden = true; $("start").hidden = false; }
+
+function show(b) {
+  if (!b.box) { // nieznana mapa: granice z ruchu czołgów
+    let m = 100;
+    for (const t of b.tanks.values()) for (const p of t.pos) m = Math.max(m, Math.abs(p[1]), Math.abs(p[2]));
+    m = Math.ceil(m / 50) * 50; b.box = [-m, -m, m, m];
+  }
+  B = b; sel = b.me; zoom = 1; cx = cy = .5; time = Math.max(0, b.start - 3);
+  img = null;
+  const key = b.mode.img || (b.map && b.map.img);
+  if (key) { img = new Image(); img.onload = refresh; img.src = "data:image/webp;base64," + DATA.images[key]; }
+  $("start").hidden = true; $("play").hidden = false;
+  const win = b.res && b.res.common && b.me ? (b.res.common.winnerTeam === 0 ? "remis" : b.res.common.winnerTeam === b.me.team ? "zwycięstwo" : "porażka") : "";
+  $("title").replaceChildren(el("strong", "", b.head.mapDisplayName || b.head.mapName || "?"), " ",
+    el("span", "", [b.head.playerName, b.me && b.me.tank, b.head.dateTime, win, b.map ? "" : "brak obrazu tej mapy"].filter(Boolean).join(" · ")));
+  rows.clear(); $("allies").replaceChildren(); $("enemies").replaceChildren();
+  const order = { HT: 0, MT: 1, LT: 2, TD: 3, SPG: 4 };
+  for (const tk of [...b.tanks.values()].sort((x, y) => (order[x.cls] ?? 5) - (order[y.cls] ?? 5) || y.tier - x.tier)) {
+    if (tk.team !== 1 && tk.team !== 2) continue;
+    const row = el("button", "row" + (tk === b.me ? " me" : "")), l1 = el("div"), l2 = el("div"), name = el("b"), hp = el("small"), track = el("span", "hp"), bar = el("u");
+    if (tk.cls) name.append(el("i", "", tk.cls)); name.append(tk.tank);
+    l1.append(name, hp); l2.append(el("small", "", tk.name + (tk.clan ? " [" + tk.clan + "]" : ""))); track.append(bar);
+    row.append(l1, l2, track); row.onclick = () => select(tk);
+    $(ally(tk) ? "allies" : "enemies").append(row); rows.set(tk, { row, hp, bar });
+  }
+  $("seek").max = b.end;
+  $("marks").replaceChildren(...b.kills.map(k => { const s = el("s", ally(k.a) ? "e" : "a"); s.style.left = k.t / b.end * 100 + "%"; return s; }));
+  $("results").hidden = !b.res;
+  set3d(false); setPlaying(true); refresh(); start3d(b);
+}
+function table() {
+  const h = el("tr"); for (const x of ["Gracz", "Czołg", "Obrażenia", "Asysta", "Zablokowane", "Zniszczone", "Strzały", "Trafienia", "PD"]) h.append(el("th", "", x));
+  const list = [...B.tanks.values()].filter(t => t.res).sort((a, b) => ally(b) - ally(a) || b.res.damageDealt - a.res.damageDealt);
+  $("tbl").replaceChildren(h, ...list.map(t => {
+    const r = t.res, tr = el("tr"), n = x => x || 0;
+    tr.append(el("td", ally(t) ? "a" : "e", t.name), el("td", "", t.tank));
+    for (const x of [r.damageDealt, n(r.damageAssistedRadio) + n(r.damageAssistedTrack) + n(r.damageAssistedStun), r.damageBlockedByArmor, r.kills, r.shots, r.directHits ?? r.directEnemyHits, r.xp]) tr.append(el("td", "", n(x)));
+    return tr;
+  }));
+  $("dlg").showModal();
+}
+async function listDir(files) {
+  const all = [...files].filter(f => /\.wotreplay$/i.test(f.name)), out = [];
+  $("msg").textContent = "";
+  for (const f of all) try {
+    const d = new DataView(await f.slice(0, 12).arrayBuffer());
+    if (d.getUint32(0, true) !== MAGIC) continue;
+    const j = JSON.parse(await f.slice(12, 12 + d.getUint32(8, true)).text());
+    const m = /(\d+)\.(\d+)\.(\d+) (.+)/.exec(j.dateTime || "");
+    out.push({ f, j, key: m ? m[3] + m[2] + m[1] + m[4] : "" });
+  } catch { /* uszkodzony plik pomijamy */ }
+  if (!out.length) $("msg").textContent = "W tym folderze nie ma gotowych powtórek.";
+  out.sort((a, b) => a.key < b.key ? 1 : -1);
+  $("list").replaceChildren(...out.map(({ f, j }) => {
+    const b = el("button"), t = DATA.tanks[String(j.playerVehicle || "").replace("-", ":")];
+    b.append(el("strong", "", t && t[0] || j.playerVehicle || "?"), el("span", "", j.mapDisplayName || j.mapName || "?"), el("span", "", j.dateTime || ""));
+    b.onclick = () => openFile(f); return b;
+  }));
+}
+
+$("pickFile").onclick = () => $("file").click();
+$("pickDir").onclick = () => $("dir").click();
+$("file").onchange = e => { if (e.target.files[0]) openFile(e.target.files[0]); e.target.value = ""; };
+$("dir").onchange = e => { listDir(e.target.files); };
+$("back").onclick = () => { ticket++; stop(); };
+$("results").onclick = table;
+$("toggle").onclick = () => setPlaying(!playing);
+$("seek").oninput = e => seek(+e.target.value);
+$("names").onclick = e => { showNames = !showNames; e.target.setAttribute("aria-pressed", showNames); refresh(); };
+$("trail").onclick = e => { showTrail = !showTrail; e.target.setAttribute("aria-pressed", showTrail); refresh(); };
+$("mode3").onclick = () => set3d(!d3);
+$("full").onclick = () => document.fullscreenElement ? document.exitFullscreen() : $("play").requestFullscreen();
+for (const b of document.querySelectorAll("[data-cam]")) b.onclick = () => { if (b.dataset.cam !== "free" && !sel) sel = B.me; V3.setMode(b.dataset.cam); };
+let orbit = null;
+$("gl").onpointerdown = e => { orbit = [e.clientX, e.clientY]; e.target.setPointerCapture(e.pointerId); };
+$("gl").onpointermove = e => { if (orbit) { V3.drag(e.clientX - orbit[0], e.clientY - orbit[1]); orbit = [e.clientX, e.clientY]; } };
+$("gl").onpointerup = $("gl").onpointercancel = () => { orbit = null; };
+$("gl").addEventListener("wheel", e => { e.preventDefault(); V3.wheel(e.deltaY); }, { passive: false });
+addEventListener("keyup", e => V3.keys.delete(e.code));
+addEventListener("blur", () => V3.keys.clear());
+$("fit").onclick = () => { zoom = 1; cx = cy = .5; refresh(); };
+addEventListener("dragover", e => { e.preventDefault(); document.body.classList.add("drag"); });
+addEventListener("dragleave", e => { if (!e.relatedTarget) document.body.classList.remove("drag"); });
+addEventListener("drop", e => { e.preventDefault(); document.body.classList.remove("drag"); const f = e.dataTransfer.files[0]; if (f) openFile(f); });
+addEventListener("keydown", e => {
+  if (!B || $("dlg").open || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (d3 && /^(Key[WASDQE]|Shift(Left|Right))$/.test(e.code) && e.target.tagName !== "SELECT") { V3.keys.add(e.code); return; }
+  if (d3 && /^Digit[123]$/.test(e.code)) { document.querySelectorAll("[data-cam]")[e.code[5] - 1].click(); return; }
+  if (e.code === "KeyF") { // następny żywy czołg na liście
+    const l = [...rows.keys()].filter(t => time < t.dead && place(t, time)); if (l.length) { sel = l[(l.indexOf(sel) + (e.shiftKey ? l.length - 1 : 1)) % l.length]; if (d3 && V3.cam.mode === "free") V3.setMode("follow"); refresh(); } return;
+  }
+  if (e.code === "Space") { e.preventDefault(); if (!e.repeat) setPlaying(!playing); }
+  else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && e.target.tagName !== "SELECT") { e.preventDefault(); seek(time + (e.key === "ArrowLeft" ? -5 : 5)); }
+});
+// Spacja na przycisku kliknęłaby go drugi raz.
+addEventListener("keyup", e => { if (B && !$("dlg").open && e.code === "Space") e.preventDefault(); });
+const clampView = () => { zoom = Math.max(1, Math.min(8, zoom)); cx = Math.max(0, Math.min(1, cx)); cy = Math.max(0, Math.min(1, cy)); };
+cv.addEventListener("wheel", e => {
+  e.preventDefault(); if (d3) return;
+  const V = view(), x = e.offsetX, y = e.offsetY, mx = (x - V.ox) / V.s, my = (y - V.oy) / V.s;
+  zoom *= Math.exp(-e.deltaY * .0015); clampView();
+  const s = Math.min(V.w, V.h) * zoom; cx = mx - (x - V.w / 2) / s; cy = my - (y - V.h / 2) / s; clampView(); refresh();
+}, { passive: false });
+let grab = null;
+cv.onpointerdown = e => { grab = { x: e.clientX, y: e.clientY, cx, cy, moved: false }; cv.setPointerCapture(e.pointerId); };
+cv.onpointermove = e => {
+  if (!grab) return;
+  const dx = e.clientX - grab.x, dy = e.clientY - grab.y; if (Math.hypot(dx, dy) > 4 && !d3) grab.moved = true;
+  if (grab.moved) { const s = view().s; cx = grab.cx - dx / s; cy = grab.cy - dy / s; clampView(); refresh(); }
+};
+cv.onpointercancel = () => { grab = null; };
+cv.onpointerup = e => {
+  const was = grab; grab = null; if (!was || was.moved) return;
+  const V = view(); let top = d3 ? 9 : 22, hit = null;
+  for (const tk of B.tanks.values()) { const p = place(tk, Math.min(time, tk.dead)); if (!p) continue; const d = Math.hypot(V.X(p.x) - e.offsetX, V.Y(p.z) - e.offsetY); if (d < top) { top = d; hit = tk; } }
+  if (hit) select(hit);
+  else if (d3) { const [x0, z0, x1, z1] = B.box; V3.jump(x0 + (e.offsetX - V.ox) / V.s * (x1 - x0), z1 - (e.offsetY - V.oy) / V.s * (z1 - z0)); }
+};
+new ResizeObserver(refresh).observe($("stage"));
+</script>
+</body>
+</html>
