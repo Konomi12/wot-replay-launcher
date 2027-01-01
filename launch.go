@@ -2,7 +2,6 @@ package main
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -27,12 +26,20 @@ func cleanEnv() []string {
 // winPath: w prefixach Protona dysk Z: to zawsze katalog główny Linuksa.
 func winPath(p string) string { return "Z:" + strings.ReplaceAll(p, "/", `\`) }
 
-// command buduje polecenie: [kontener] proton run WorldOfTanks.exe <powtórka>.
+// command buduje polecenie, które odtwarza powtórkę.
 func (s *setup) command(replayPath string) *exec.Cmd {
 	replayPath = realPath(replayPath)
-	replayDir := filepath.Dir(replayPath)
-	tools, mounts := s.Proton, s.Game+":"+replayDir
-	argv := []string{filepath.Join(s.Proton, "proton"), "run", s.exe(), winPath(replayPath)}
+	return s.proton(filepath.Dir(replayPath), s.exe(), winPath(replayPath))
+}
+
+// proton buduje polecenie: [kontener] proton run <program> <argumenty>. Folder
+// dir ma być widoczny dla programu także w kontenerze; "" = wystarczą gra i prefix.
+func (s *setup) proton(dir string, args ...string) *exec.Cmd {
+	tools, mounts := s.Proton, s.Game
+	if dir != "" {
+		mounts += ":" + dir
+	}
+	argv := append([]string{filepath.Join(s.Proton, "proton"), "run"}, args...)
 	if s.Runtime != "" {
 		argv = append([]string{filepath.Join(s.Runtime, "_v2-entry-point"), "--verb=run", "--"}, argv...)
 		tools += ":" + s.Runtime
@@ -50,7 +57,10 @@ func (s *setup) command(replayPath string) *exec.Cmd {
 		"STEAM_COMPAT_APP_ID=" + wotAppID,
 	}
 	if s.Flatpak {
-		args := []string{"run", "--command=" + argv[0], "--cwd=" + s.Game, "--filesystem=" + replayDir + ":ro"}
+		args := []string{"run", "--command=" + argv[0], "--cwd=" + s.Game}
+		if dir != "" {
+			args = append(args, "--filesystem="+dir+":ro")
+		}
 		for _, e := range env {
 			args = append(args, "--env="+e)
 		}
@@ -65,7 +75,7 @@ func (s *setup) command(replayPath string) *exec.Cmd {
 }
 
 // running sprawdza, czy działa proces, którego polecenie zawiera daną nazwę.
-func running(name string) bool {
+var running = func(name string) bool {
 	files, _ := filepath.Glob("/proc/[0-9]*/cmdline")
 	for _, f := range files {
 		if b, err := os.ReadFile(f); err == nil && strings.Contains(string(b), name) {
@@ -92,23 +102,11 @@ func checkReplay(path string) (*replay, error) {
 
 // runReplay uruchamia grę i czeka na jej zamknięcie.
 func runReplay(s *setup, path string) error {
-	os.MkdirAll(cacheDir(), 0o755)
-	logf, err := os.Create(logPath())
-	if err != nil {
-		return err
-	}
-	defer logf.Close()
-	cmd := s.command(path)
-	fmt.Fprintf(logf, "%s\n\n", describe(cmd))
-	cmd.Stdout, cmd.Stderr = logf, logf
-	start := time.Now()
-	err = cmd.Run()
-	took := time.Since(start)
-	fmt.Fprintf(logf, "\nkoniec po %s: %v\n", took.Round(time.Second), err)
+	took, err := logged(s.command(path))
 	// Gra potrafi zwrócić niezerowy kod przy zwykłym wyjściu, więc za błąd
 	// uznajemy tylko szybkie padnięcie.
 	if err != nil && took < 20*time.Second {
-		return fmt.Errorf("Gra nie wystartowała (%v).\n\n%s\n\nCały log: %s", err, tail(logPath(), 8), logPath())
+		return failed("World of Tanks", err)
 	}
 	return nil
 }

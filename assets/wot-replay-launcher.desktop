@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=WoT Replay Launcher
-Comment=Play World of Tanks replays through Proton
-Comment[pl]=Odtwarzanie powtórek World of Tanks przez Protona
+Name=WoT Replays + Aslain Compatibility Linux
+Comment=World of Tanks replays and Aslain's mods through Proton
+Comment[pl]=Powtórki World of Tanks i mody Aslaina przez Protona
 Exec=wot-replay-launcher %f
 Icon=wot-replay-launcher
 Terminal=false

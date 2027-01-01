@@ -1,10 +1,10 @@
 #!/bin/sh
-# Buduje dist/WoT_Replay_Launcher-x86_64.AppImage. Wymaga: go, curl, sha256sum.
+# Buduje dist/WoT_Replays_Aslain_Compatibility_Linux-x86_64.AppImage. Wymaga: go, curl, sha256sum.
 # Narzędzia AppImage są pobierane w przypiętych wersjach do .tools/.
 set -eu
 cd "$(dirname "$0")"
-VERSION=${VERSION:-1.1.1}
-OUT=dist/WoT_Replay_Launcher-x86_64.AppImage
+VERSION=${VERSION:-1.2.0}
+OUT=dist/WoT_Replays_Aslain_Compatibility_Linux-x86_64.AppImage
 
 fetch() { # plik url sha256
     [ -f ".tools/$1" ] || curl -fL --create-dirs -o ".tools/$1" "$2"

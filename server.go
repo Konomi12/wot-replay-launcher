@@ -27,7 +27,7 @@ type server struct {
 	assets *gameAssets
 	key    string // gra+wersja, dla której zbudowano assets
 	cache  map[string]cached
-	busy   bool // trwa odtwarzanie uruchomione przez nas
+	busy   string // co uruchomiliśmy: "replay", "download", "aslain" albo nic
 	subs   map[chan string]bool
 	change chan struct{}
 }
@@ -72,7 +72,7 @@ func (s *server) waitUntilUnused(start, grace time.Duration) {
 	wait := start
 	for {
 		s.mu.Lock()
-		used := len(s.subs) > 0 || s.busy
+		used := len(s.subs) > 0 || s.busy != ""
 		s.mu.Unlock()
 		if used {
 			<-s.change
@@ -118,6 +118,7 @@ func (s *server) handler(token, host string) http.Handler {
 		}
 	})
 	m.HandleFunc("POST /mod/{action}", s.mod)
+	m.HandleFunc("POST /aslain/{action}", s.aslain)
 	inner := http.StripPrefix("/"+token, m)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Host != host || !strings.HasPrefix(r.URL.Path, "/"+token+"/") {
@@ -190,7 +191,8 @@ type stateJSON struct {
 	HasRuntime bool         `json:"hasRuntime"`
 	Integrated bool         `json:"integrated"`
 	Dialogs    bool         `json:"dialogs"`
-	Playing    bool         `json:"playing"`
+	Busy       string       `json:"busy"`
+	Aslain     bool         `json:"aslain"`
 	Mod        string       `json:"mod"`
 	ModVersion string       `json:"modVersion"`
 	ModIcon    bool         `json:"modIcon"`
@@ -202,7 +204,7 @@ func (s *server) state() stateJSON {
 	out := stateJSON{
 		Version: st.Version, Manual: cfg, Replays: []replayJSON{}, Protons: []protonJSON{},
 		Found:      config{Game: st.Game, Prefix: st.Prefix, Proton: st.Proton},
-		Integrated: integrated(), Dialogs: s.ui.kind != "",
+		Integrated: integrated(), Dialogs: s.ui.kind != "", Aslain: st.hasAslain(),
 	}
 	if err != nil {
 		out.Error, out.Hint = err.Error(), hint(err)
@@ -213,7 +215,7 @@ func (s *server) state() stateJSON {
 	out.HasRuntime = st.Proton != "" && findRuntime(st.Libraries, st.Proton) != ""
 
 	s.mu.Lock()
-	out.Playing = s.busy
+	out.Busy = s.busy
 	if key := st.Game + "|" + st.Version; st.Game != "" && key != s.key {
 		s.key, s.assets = key, &gameAssets{game: st.Game}
 	}
@@ -302,26 +304,79 @@ func (s *server) play(w http.ResponseWriter, r *http.Request) {
 		reply(w, nil, err)
 		return
 	}
+	s.start(w, "replay", func() error { return runReplay(st, req.Path) })
+}
+
+// start uruchamia zadanie w tle. Naraz działa tylko jedno, bo wszystkie
+// korzystają z tego samego prefixu.
+func (s *server) start(w http.ResponseWriter, what string, job func() error) {
 	s.mu.Lock()
-	if s.busy {
+	if busy := s.busy; busy != "" {
 		s.mu.Unlock()
-		reply(w, nil, errRunning)
+		if busy == "replay" {
+			reply(w, nil, errRunning)
+		} else {
+			reply(w, nil, errAslain)
+		}
 		return
 	}
-	s.busy = true
+	s.busy = what
 	s.mu.Unlock()
-	reply(w, map[string]bool{"ok": true}, nil)
+	reply(w, map[string]string{"busy": what}, nil)
 	go func() {
 		msg := map[string]string{"event": "stopped"}
-		if err := runReplay(st, req.Path); err != nil {
+		if err := job(); err != nil {
 			msg["error"] = err.Error()
 		}
-		s.mu.Lock()
-		s.busy = false
-		s.mu.Unlock()
+		s.stage("")
 		s.broadcast(msg)
 		s.changed()
 	}()
+}
+
+// stage zapisuje, co teraz robi zadanie w tle, i mówi o tym stronie.
+func (s *server) stage(what string) {
+	s.mu.Lock()
+	s.busy = what
+	s.mu.Unlock()
+	if what != "" {
+		s.broadcast(map[string]string{"event": "busy", "busy": what})
+	}
+}
+
+// aslain pobiera, instaluje i otwiera Aslain's WoT Mod Manager.
+func (s *server) aslain(w http.ResponseWriter, r *http.Request) {
+	st, err := detect(loadConfig())
+	if err == nil {
+		err = checkAslain()
+	}
+	if err != nil {
+		reply(w, nil, err)
+		return
+	}
+	switch r.PathValue("action") {
+	case "open":
+		if !st.hasAslain() {
+			reply(w, nil, errors.New("Aslain nie jest jeszcze zainstalowany."))
+			return
+		}
+		s.start(w, "aslain", func() error { return st.runAslain(st.aslainPath()) })
+	case "install":
+		s.start(w, "download", func() error { return st.installAslain(s.stage) })
+	case "file":
+		p, _ := s.ui.openSetup(firstDir(filepath.Join(home(), "Downloads"), filepath.Join(home(), "Pobrane"), home()))
+		if p == "" {
+			reply(w, map[string]string{"busy": ""}, nil)
+			return
+		}
+		if err := checkSetup(p); err != nil {
+			reply(w, nil, err)
+			return
+		}
+		s.start(w, "aslain", func() error { return st.runAslain(realPath(p)) })
+	default:
+		reply(w, nil, errors.New("nieznane polecenie"))
+	}
 }
 
 func (s *server) saveSettings(w http.ResponseWriter, r *http.Request) {

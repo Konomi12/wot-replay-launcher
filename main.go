@@ -1,4 +1,5 @@
-// WoT Replay Launcher odtwarza powtórki World of Tanks na Linuksie przez Protona.
+// WoT Replays + Aslain Compatibility Linux odtwarza powtórki World of Tanks i uruchamia
+// Aslain's WoT Mod Manager na Linuksie przez Protona.
 package main
 
 import (
@@ -9,7 +10,7 @@ import (
 	"strings"
 )
 
-const usage = `WoT Replay Launcher
+const usage = `WoT Replays + Aslain Compatibility Linux
 
   (bez argumentów)       okno z powtórkami
   PLIK.wotreplay         odtwórz powtórkę
@@ -18,6 +19,8 @@ const usage = `WoT Replay Launcher
   --install-mod [PNG]    zainstaluj w grze mod z listą powtórek i osią czasu;
                          PNG to własna ikona zniszczenia na osi
   --uninstall-mod        usuń ten mod z gry
+  --aslain [PLIK.exe]    otwórz przeglądarkę modów Aslaina; za pierwszym razem
+                         pobierz jej instalator albo użyj podanego pliku
   --check                pokaż, co zostało wykryte
   --print PLIK           wypisz polecenie zamiast je uruchamiać
 `
@@ -53,10 +56,25 @@ func main() {
 			die(s.uninstallMod())
 			fmt.Println("Usunięto mod.")
 		}
+	case "--aslain":
+		s, err := detect(loadConfig())
+		die(err)
+		die(checkAslain())
+		switch {
+		case len(args) > 1:
+			p, err := filepath.Abs(args[1])
+			die(err)
+			die(checkSetup(p))
+			die(s.runAslain(realPath(p)))
+		case s.hasAslain():
+			die(s.runAslain(s.aslainPath()))
+		default:
+			die(s.installAslain(func(string) {}))
+		}
 	case "--check":
 		s, err := detect(loadConfig())
-		fmt.Printf("Steam:    %s (flatpak: %v)\nGra:      %s\nWersja:   %s\nPrefix:   %s\nProton:   %s\nKontener: %s\n",
-			s.Steam, s.Flatpak, s.Game, s.Version, s.Prefix, s.Proton, s.Runtime)
+		fmt.Printf("Steam:    %s (flatpak: %v)\nGra:      %s\nWersja:   %s\nPrefix:   %s\nProton:   %s\nKontener: %s\nAslain:   %v\n",
+			s.Steam, s.Flatpak, s.Game, s.Version, s.Prefix, s.Proton, s.Runtime, s.hasAslain())
 		die(err)
 		fmt.Printf("Powtórki: %d\n", len(newServer(&ui{}).replays(s.replays())))
 	case "--print":

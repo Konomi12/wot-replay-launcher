@@ -20,6 +20,9 @@ func put(t *testing.T, path, data string) {
 }
 
 func fakeHome(t *testing.T) (home, disk string) {
+	real := running
+	running = func(string) bool { return false } // gra włączona obok nie psuje testów
+	t.Cleanup(func() { running = real })
 	base := realPath(t.TempDir())
 	home, disk = filepath.Join(base, "home"), filepath.Join(base, "mnt/dysk 2/SteamLibrary")
 	t.Setenv("HOME", home)

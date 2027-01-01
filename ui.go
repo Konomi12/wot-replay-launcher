@@ -13,7 +13,7 @@ import (
 // też działa, tylko nie ma przycisków wyboru pliku i folderu.
 type ui struct{ kind string }
 
-const appTitle = "WoT Replay Launcher"
+const appTitle = "WoT Replays + Aslain Compatibility Linux"
 
 func newUI() *ui {
 	if os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
@@ -86,6 +86,16 @@ func (u *ui) openImage(dir string) (string, bool) {
 		return u.run("--file-selection", "--title=Wybierz ikonę", "--filename="+dir+"/", "--file-filter=Obrazki PNG | *.png *.PNG")
 	case "kdialog":
 		return u.run("--title", "Wybierz ikonę", "--getopenfilename", dir, "*.png *.PNG|Obrazki PNG")
+	}
+	return "", false
+}
+
+func (u *ui) openSetup(dir string) (string, bool) {
+	switch u.kind {
+	case "zenity":
+		return u.run("--file-selection", "--title=Wybierz instalator Aslaina", "--filename="+dir+"/", "--file-filter=Programy Windows | *.exe *.EXE")
+	case "kdialog":
+		return u.run("--title", "Wybierz instalator Aslaina", "--getopenfilename", dir, "*.exe *.EXE|Programy Windows")
 	}
 	return "", false
 }

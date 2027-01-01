@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WoT Replay Launcher</title>
+<title>WoT Replays + Aslain Compatibility Linux</title>
 <link rel="icon" href="icon.png">
 <style>
 :root {
@@ -78,13 +78,14 @@ dialog input:not([type=checkbox]), dialog select { width: 100%; background: var(
   </select>
   <button class="btn" id="file" hidden>Inny plik…</button>
   <button class="btn" id="open-mod" hidden>Mod do gry</button>
+  <button class="btn" id="open-aslain" hidden>Mody Aslaina</button>
   <button class="btn" id="open-settings">Ustawienia</button>
 </header>
 <main>
   <div id="note" class="note"><h2>Wczytuję powtórki…</h2></div>
   <div id="grid"></div>
 </main>
-<div id="playing" role="status" hidden>Powtórka uruchomiona. Start gry może potrwać około minuty.</div>
+<div id="playing" role="status" hidden></div>
 
 <dialog id="settings">
   <form method="dialog">
@@ -109,6 +110,15 @@ dialog input:not([type=checkbox]), dialog select { width: 100%; background: var(
     <button type="button" class="btn" id="mod-icon"></button>
     <p class="err" id="mod-err" role="alert" hidden></p>
     <div class="end"><button class="btn" value="cancel">Zamknij</button><button type="button" class="btn" id="mod-remove">Usuń mod</button><button type="button" class="btn main" id="mod-install"></button></div>
+  </form>
+</dialog>
+
+<dialog id="aslain">
+  <form method="dialog">
+    <h2>Mody Aslaina</h2>
+    <p id="a-text"></p>
+    <p class="err" id="a-err" role="alert" hidden></p>
+    <div class="end"><button class="btn" value="cancel">Zamknij</button><button type="button" class="btn" id="a-file">Wskaż plik .exe…</button><button type="button" class="btn main" id="a-main"></button></div>
   </form>
 </dialog>
 
@@ -197,19 +207,21 @@ async function load() {
     const next = await api('state');
     const same = JSON.stringify(next) === state.raw;
     next.raw = JSON.stringify(next);
-    $('playing').hidden = !next.playing;
+    showBusy(next.busy);
     if (same) return;
     state = next;
     state.replays.forEach(card);
     $('file').hidden = !state.dialogs;
     $('open-mod').hidden = !state.found.game;
+    $('open-aslain').hidden = !state.found.game || !state.found.prefix;
     if ($('mod').open) showMod();
+    showAslain();
     render();
   } catch (e) { oops(e); }
 }
 async function play(r) {
   if (r.old && !await ask('Powtórka z innej wersji', `Powtórka jest z wersji ${r.version}, a gra ma wersję ${state.version}. WoT zwykle nie odtwarza powtórek z innych wersji.`, 'Odtwórz mimo to', true)) return;
-  try { await api('play', { path: r.path }); $('playing').hidden = false; } catch (e) { oops(e); }
+  try { showBusy((await api('play', { path: r.path })).busy); } catch (e) { oops(e); }
 }
 
 function openSettings() {
@@ -247,6 +259,31 @@ for (const [id, action] of [['mod-install', 'install'], ['mod-remove', 'uninstal
   try { Object.assign(state, await api('mod/' + action, {})); showMod(); }
   catch (e) { $('mod-err').textContent = e.message; $('mod-err').hidden = false; }
 };
+function showBusy(what) {
+  $('playing').hidden = !what;
+  $('playing').textContent = {
+    replay: 'Powtórka uruchomiona. Start gry może potrwać około minuty.',
+    download: 'Pobieram instalator Aslaina z wgmods.net…',
+    aslain: 'Aslain jest uruchomiony. Zamknij go, zanim włączysz grę albo powtórkę.',
+  }[what] || '';
+}
+function showAslain() {
+  $('a-text').textContent = state.aslain
+    ? 'Aslain jest zainstalowany i sam znajdzie Twojego World of Tanks. Wybierz mody, kliknij w nim „Zainstaluj”, a potem go zamknij i włącz grę ze Steama.'
+    : 'Przeglądarka modów od Aslaina: celowniki, ikony, minimapa, dźwięki i setki innych. Program pobierze instalator z oficjalnej strony wgmods.net i uruchomi go tam, gdzie masz grę. Zaakceptuj w nim umowę Aslaina, a po instalacji otworzy się lista modów.';
+  $('a-main').textContent = state.aslain ? 'Otwórz przeglądarkę modów' : 'Pobierz i zainstaluj';
+  $('a-file').hidden = !state.dialogs;
+}
+$('open-aslain').onclick = () => { $('a-err').hidden = true; showAslain(); $('aslain').showModal(); };
+async function aslain(action) {
+  $('a-err').hidden = true;
+  try {
+    const { busy } = await api('aslain/' + action, {});
+    if (busy) { showBusy(busy); $('aslain').close(); }
+  } catch (e) { $('a-err').textContent = e.message; $('a-err').hidden = false; }
+}
+$('a-main').onclick = () => aslain(state.aslain ? 'open' : 'install');
+$('a-file').onclick = () => aslain('file');
 const settingsError = e => { $('s-err').textContent = e.message; $('s-err').hidden = false; };
 $('open-settings').onclick = openSettings;
 $('save').onclick = async () => {
@@ -278,8 +315,9 @@ window.onfocus = load;
 
 new EventSource('events').onmessage = m => {
   const d = JSON.parse(m.data);
+  if (d.event === 'busy') showBusy(d.busy);
   if (d.event !== 'stopped') return;
-  $('playing').hidden = true;
+  showBusy('');
   if (d.error) oops(new Error(d.error));
   load();
 };
