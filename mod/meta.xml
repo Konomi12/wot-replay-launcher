@@ -1,6 +1,6 @@
 <root>
 	<id>konomi12.replay_browser</id>
-	<version>1.1.0</version>
+	<version>1.1.1</version>
 	<name>Replay browser</name>
 	<description>Lists replays with tank pictures, date and map, plays them inside the game and adds a timeline, playback speeds and a free camera.</description>
 </root>

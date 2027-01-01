@@ -12,6 +12,7 @@ import BigWorld
 import GUI
 import Keys
 import ResMgr
+import WGC
 import ArenaType
 import BattleReplay
 import ReplayEvents
@@ -19,6 +20,7 @@ from aih_constants import CTRL_MODE_NAME
 from Avatar import PlayerAvatar
 from BattleFeedbackCommon import BATTLE_EVENT_TYPE
 from constants import ARENA_PERIOD
+from Event import Event
 import game
 import nations
 from debug_utils import LOG_CURRENT_EXCEPTION, LOG_NOTE
@@ -27,14 +29,19 @@ from helpers import dependency, getClientLanguage
 from items import vehicles
 from frameworks.wulf import WindowLayer
 from gui.app_loader import observers
+from gui.Scaleform.daapi.view.login.login_modes import base_wgc_mode
 from gui.battle_control.controllers.feedback_events import PlayerFeedbackEvent
 from skeletons.gameplay import GameplayStateID, IGameplayLogic
+from skeletons.connection_mgr import IConnectionManager
 from skeletons.gui.app_loader import IAppLoader
+from skeletons.gui.login_manager import ILoginManager
 
-VERSION = '1.1.0'
+VERSION = '1.1.1'
 FLY_KEYS = (Keys.KEY_W, Keys.KEY_A, Keys.KEY_S, Keys.KEY_D, Keys.KEY_Q, Keys.KEY_E, Keys.KEY_I, Keys.KEY_K)
 REPLAYS = 'replays'
 CONFIG = os.path.join('mods', 'configs', 'replay_browser.json')
+NEXT = os.path.join('mods', 'configs', 'replay_browser_next.json')
+NEXT_VALID = 600  # seconds
 HITS = os.path.join('mods', 'configs', 'replay_browser_hits')
 RES = 'gui/replay_browser/'
 SPACE = observers.GuiGlobalSpaceID
@@ -55,11 +62,11 @@ PL = {
     'broken': u'Nie da się odczytać tego pliku',
     'other': u'Inna wersja gry: %s',
     'ask_version': u'Ta powtórka jest z wersji %s i może się nie odtworzyć. Kliknij ją jeszcze raz, żeby spróbować.',
-    'ask_garage': u'Gra wyloguje Cię z garażu i puści powtórkę. Kliknij jeszcze raz, żeby zacząć.',
-    'ask_both': u'Gra wyloguje Cię z garażu. Powtórka jest z wersji %s i może się nie odtworzyć. Kliknij jeszcze raz.',
+    'ask_garage': u'Gra uruchomi się ponownie i puści powtórkę. Kliknij ją jeszcze raz, żeby zacząć.',
+    'ask_both': u'Gra uruchomi się ponownie. Powtórka jest z wersji %s i może się nie odtworzyć. Kliknij jeszcze raz.',
     'busy': u'Najpierw wyjdź z kolejki do bitwy.',
     'failed': u'Gra nie otworzyła tej powtórki.',
-    'leaving': u'Wylogowuję z garażu…',
+    'leaving': u'Uruchamiam grę ponownie…',
     'begin': u'Od nowa', 'battle': u'Start bitwy', 'pause': u'Pauza', 'resume': u'Odtwarzaj',
     'hit_prev': u'Poprzednie trafienie', 'hit_next': u'Następne trafienie',
     'speed': u'Tempo', 'camera': u'Kamera', 'cam_saved': u'Z nagrania', 'cam_tank': u'Wokół czołgu',
@@ -74,11 +81,11 @@ EN = {
     'broken': u'This file cannot be read',
     'other': u'Different game version: %s',
     'ask_version': u'This replay is from version %s and may not play. Click it again to try.',
-    'ask_garage': u'The game will log you out of the garage and play the replay. Click again to start.',
-    'ask_both': u'The game will log you out of the garage. The replay is from version %s and may not play. Click again.',
+    'ask_garage': u'The game will restart and play the replay. Click it again to start.',
+    'ask_both': u'The game will restart. The replay is from version %s and may not play. Click again.',
     'busy': u'Leave the battle queue first.',
     'failed': u'The game did not open this replay.',
-    'leaving': u'Logging out of the garage…',
+    'leaving': u'Restarting the game…',
     'begin': u'Restart', 'battle': u'Battle start', 'pause': u'Pause', 'resume': u'Play',
     'hit_prev': u'Previous hit', 'hit_next': u'Next hit',
     'speed': u'Speed', 'camera': u'Camera', 'cam_saved': u'Recorded', 'cam_tank': u'Around the tank',
@@ -311,10 +318,12 @@ class Player(object):
         self.active = False
         self.__onFinished = onFinished
         self.__undo = []
+        self.__known = None
 
     def play(self, name):
         ctrl = BattleReplay.g_replayCtrl
         try:
+            self.__dropLeftovers()
             self.__begin(ctrl)
             started = ctrl.play('./%s/%s' % (REPLAYS, name))
         except Exception:
@@ -324,6 +333,18 @@ class Player(object):
         if not started:
             self.__end()
         return started
+
+    def __dropLeftovers(self):
+        """The game expects to quit after a replay and leaves parts of the closed battle interface
+        listening. They fail in the next replay, and every attempt to seek fails with them."""
+        events = [(name, event) for name, event in vars(ReplayEvents.g_replayEvents).items() if isinstance(event, Event)]
+        if self.__known is None:
+            self.__known = dict((name, list(event)) for name, event in events)
+            return
+        for name, event in events:
+            for listener in list(event):
+                if listener not in self.__known.get(name, ()):
+                    event -= listener
 
     def __begin(self, ctrl):
         self.active = True
@@ -928,9 +949,29 @@ class ReplayPanel(object):
         self.__tip.text(text, at - tw / 2 + 7 * k, self.__rect[1] - th + k, size, WHITE, 0.2)
 
 
+def takeNext():
+    """The replay chosen before the game restarted. The note is removed first, so that a
+    replay which breaks the game cannot do it again on the next start."""
+    try:
+        if os.path.isfile(NEXT):
+            with open(NEXT, 'rb') as f:
+                stored = json.loads(f.read())
+            os.remove(NEXT)
+            name = os.path.basename(stored['file'])
+            if 0 <= time.time() - stored['time'] < NEXT_VALID and os.path.isfile(os.path.join(REPLAYS, name)):
+                return name
+    except Exception:
+        LOG_CURRENT_EXCEPTION()
+    return None
+
+
 class Browser(object):
-    gameplay = dependency.descriptor(IGameplayLogic)
+    """A client that has been connected to the server crashes when it starts a replay, so
+    from the garage the game is restarted and the replay starts before it logs in."""
+
     appLoader = dependency.descriptor(IAppLoader)
+    connectionMgr = dependency.descriptor(IConnectionManager)
+    loginManager = dependency.descriptor(ILoginManager)
 
     def __init__(self):
         self.__cfg = loadConfig()
@@ -945,21 +986,32 @@ class Browser(object):
         self.__page = 0
         self.__pages = 1
         self.__pending = None
-        self.__queued = None
+        self.__online = False
+        self.__queued = takeNext()
         self.__opened = False
         self.__player = Player(self.__onReplayFinished)
         self.__panel = ReplayPanel(self.__cfg, self.__key, self.__tr)
         self.appLoader.onGUISpaceEntered += self.__onSpaceEntered
         self.appLoader.onGUISpaceLeft += self.__onSpaceLeft
+        self.connectionMgr.onConnected += self.__onOnline
+        self.loginManager.onConnectionInitiated += self.__onOnline
+        if self.__queued:
+            LOG_NOTE('[replay_browser] restarted for', self.__queued)
+            # the first login screen after a start logs in by itself
+            base_wgc_mode._g_firstEntry = False
 
     # -- game events
+
+    def __onOnline(self, *_):
+        self.__online = True
 
     @guarded
     def __onSpaceEntered(self, spaceID):
         if self.__player.active:
             return
         if spaceID == SPACE.LOGIN and self.__queued:
-            BigWorld.callback(1.0, self.__playQueued)
+            BigWorld.callback(0.1, lambda: self.__playQueued(0, 0))
+            return
         self.__drawButton()
 
     @guarded
@@ -1047,34 +1099,61 @@ class Browser(object):
     def __choose(self, index):
         info = self.__replays.info(index)
         inGarage = self.appLoader.getSpaceID() == SPACE.LOBBY
+        restart = inGarage or self.__online
         if not info['ok']:
             self.__say(self.__tr['broken'], RED)
             return
         if inGarage and self.__inQueue():
             self.__say(self.__tr['busy'], RED)
             return
-        if (inGarage or info['other']) and self.__pending != info['file']:
+        if (restart or info['other']) and self.__pending != info['file']:
             self.__pending = info['file']
-            if inGarage and info['other']:
+            if restart and info['other']:
                 self.__say(self.__tr['ask_both'] % info['version'], GOLD)
-            elif inGarage:
+            elif restart:
                 self.__say(self.__tr['ask_garage'], GOLD)
             else:
                 self.__say(self.__tr['ask_version'] % info['version'], GOLD)
             return
         self.__pending = None
-        if inGarage:
+        if restart:
             self.__say(self.__tr['leaving'], GOLD)
-            self.__queued = info['file']
-            self.gameplay.goToLoginByRQ()
+            BigWorld.callback(0.2, lambda: self.__restart(info['file']))
         else:
             self.__start(info['file'])
 
+    def __restart(self, name):
+        """The same steps as after changing settings that need a restart."""
+        try:
+            with open(NEXT, 'wb') as f:
+                f.write(json.dumps({'file': name, 'time': time.time()}))
+            LOG_NOTE('[replay_browser] restarting for', name)
+            BigWorld.savePreferences()
+            WGC.notifyRestart()
+            BigWorld.worldDrawEnabled(False)
+            BigWorld.restartGame()
+        except Exception:
+            LOG_CURRENT_EXCEPTION()
+            self.__say(self.__tr['failed'], RED)
+
     @guarded
-    def __playQueued(self):
+    def __playQueued(self, tries, ready):
+        """Waits for the login screen. Steps are counted, because the game's clock jumps when it loads."""
+        if self.__online or self.appLoader.getSpaceID() != SPACE.LOGIN or tries > 600:
+            self.__queued = None
+            self.__drawButton()
+            return
+        ready = ready + 1 if self.__loginReady() else 0
+        if ready < 10:
+            BigWorld.callback(0.1, lambda: self.__playQueued(tries + 1, ready))
+            return
         name, self.__queued = self.__queued, None
-        if name and self.appLoader.getSpaceID() == SPACE.LOGIN:
-            self.__start(name)
+        self.__start(name)
+
+    def __loginReady(self):
+        app = self.appLoader.getDefLobbyApp()
+        container = app.containerManager.getContainer(WindowLayer.VIEW) if app and app.containerManager else None
+        return container is not None and container.getView() is not None
 
     def __start(self, name):
         self.close()

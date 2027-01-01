@@ -36,7 +36,9 @@ Przy pierwszym odtworzeniu mod sam przewija powtórkę na koniec i z powrotem, �
 znaleźć trafienia. Trwa to kilka sekund, a wynik jest zapamiętany. Trafień w czołgi,
 których nie było widać, gra nie zapisuje w powtórce, więc nie ma ich też na osi.
 
-Z garażu gra musi Cię najpierw wylogować, bo powtórki działają tylko poza kontem.
+Z garażu gra uruchomi się najpierw ponownie (około pół minuty), bo po połączeniu
+z serwerem powtórka wywala ją do pulpitu. Potem kolejne powtórki włączają się od razu,
+a do garażu wrócisz przyciskiem „Wejdź!" na ekranie logowania.
 
 Po aktualizacji World of Tanks kliknij w tym samym miejscu **Zaktualizuj**. **Usuń mod**
 kasuje tylko jego pliki, innych modów nie rusza. Klawisz, przyciski i położenie osi
@@ -78,8 +80,8 @@ Gdy czegoś nie znajdzie, powie czego. Wszystko można też podać w Ustawieniac
 Sprawdzone na CachyOS ze zwykłym Steamem, GE-Protonem i grą na innym dysku niż
 prefix. Steam z Flatpaka i Snapa jest obsługiwany, ale nie był testowany w praktyce.
 
-Mod był testowany z grą 2.4.2.2 na ekranie logowania i w powtórkach. Przycisk
-w garażu i Windows nie były jeszcze sprawdzone w praktyce.
+Mod był testowany z grą 2.4.2.2 na Linuksie, na kopii gry bez połączenia z serwerem:
+ekran logowania, ponowne uruchomienie i powtórki. Windows nie był jeszcze sprawdzony.
 
 ## Budowanie
 

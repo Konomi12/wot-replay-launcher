@@ -135,6 +135,7 @@ func (s *setup) uninstallMod() error {
 	}
 	configs := filepath.Join(s.Game, "mods", "configs")
 	os.Remove(filepath.Join(configs, "replay_browser.json"))
+	os.Remove(filepath.Join(configs, "replay_browser_next.json"))
 	hits, _ := filepath.Glob(filepath.Join(globEscape(configs), "replay_browser_hits", "*.json"))
 	for _, f := range hits {
 		os.Remove(f)

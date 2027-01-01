@@ -3,7 +3,7 @@
 # Narzędzia AppImage są pobierane w przypiętych wersjach do .tools/.
 set -eu
 cd "$(dirname "$0")"
-VERSION=${VERSION:-1.1.0}
+VERSION=${VERSION:-1.1.1}
 OUT=dist/WoT_Replay_Launcher-x86_64.AppImage
 
 fetch() { # plik url sha256
